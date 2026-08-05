@@ -39,7 +39,7 @@ class InvitationLDAPHandler:
            
             # Create the LDAP user
             success, result = client.create_user(
-                username=username,
+                username=normalized_username,
                 email=email,
                 password=password,
             )
