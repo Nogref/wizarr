@@ -35,6 +35,8 @@ class InvitationLDAPHandler:
         try:
             client = LDAPClient(self.config)
 
+            normalized_username = username.strip().lower()
+           
             # Create the LDAP user
             success, result = client.create_user(
                 username=username,
