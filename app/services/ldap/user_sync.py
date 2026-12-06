@@ -173,10 +173,9 @@ def convert_user_to_ldap(user_id: int, create_in_ldap: bool = True) -> tuple[boo
                 )
 
             temp_password = secrets.token_urlsafe(32)
-            normalized_username = user.username.strip().lower()
 
             success, result = client.create_user(
-                username=normalized_username,
+                username=user.username,
                 email=user.email or f"{user.username}@ldap.local",
                 password=temp_password,
             )
