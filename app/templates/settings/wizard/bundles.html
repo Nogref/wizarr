@@ -6,16 +6,16 @@
 </script>
 <section class="space-y-6">
   {% set is_default = False %}
-  {% include 'settings/wizard/_sub_nav.html' with context %}
+  {% include "settings/wizard/_sub_nav.html" with context %}
   {% if not bundles %}<p class="text-gray-600 dark:text-gray-300">{{ _("No bundles found.") }}</p>{% endif %}
   {% for b in bundles %}
     {% set real_steps = b.steps | selectattr('step') | list %}
     {% set pre_steps = real_steps | selectattr('step.category', 'equalto', 'pre_invite') | list %}
     {% set post_steps = real_steps | selectattr('step.category', 'equalto', 'post_invite') | list %}
     {% set other_steps = real_steps
-          | rejectattr('step.category', 'equalto', 'pre_invite')
-          | rejectattr('step.category', 'equalto', 'post_invite')
-        | list %}
+      | rejectattr('step.category', 'equalto', 'pre_invite')
+      | rejectattr('step.category', 'equalto', 'post_invite')
+    | list %}
     {% set orphaned_steps = b.steps | rejectattr('step') | list %}
     <div class="border rounded-md p-4 dark:border-gray-700">
       <div class="flex items-center justify-between mb-4">

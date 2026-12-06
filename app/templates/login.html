@@ -20,7 +20,8 @@
             <p class="text-sm text-gray-500 dark:text-gray-400">
               {{ _("This is the administrator login page.") }}
               {% if media_server_url %}
-                <a href="{{ media_server_url }}" class="text-primary hover:underline">{{ _("Go to your media server instead") }}</a>
+                <a href="{{ media_server_url }}"
+                   class="text-primary hover:underline">{{ _("Go to your media server instead") }}</a>
               {% endif %}
             </p>
           {% endif %}
@@ -52,7 +53,8 @@
             <form class="space-y-4 md:space-y-6"
                   action="{{ url_for('auth.login') }}"
                   method="post"
-                  x-data="{ authMethod: '{{ selected_auth_method|default("local") }}' }">
+                  x-data="{ authMethod: '{{ selected_auth_method|default('local') }}' }">
+              <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
               {% if ldap_enabled %}
                 <div>
                   <label for="auth_method"

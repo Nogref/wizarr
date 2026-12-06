@@ -43,18 +43,18 @@
            data-session-id="{{ session.session_id }}">
         {% if session.thumbnail_token %}
           <div class="absolute inset-0 -z-10 bg-center bg-cover blur-xl opacity-25"
-               style="background-image: url('{{ url_for("public.image_proxy") }}?token={{ session.thumbnail_token }}')">
+               style="background-image: url('{{ url_for('public.image_proxy') }}?token={{ session.thumbnail_token }}')">
           </div>
         {% endif %}
         <!-- Poster -->
         <div class="relative w-28 md:w-32 flex-none">
           <div class="w-full h-full bg-gray-200 dark:bg-gray-700 rounded-l-lg overflow-hidden">
             {% if session.artwork_token %}
-              <img src="{{ url_for("public.image_proxy") }}?token={{ session.artwork_token }}"
+              <img src="{{ url_for('public.image_proxy') }}?token={{ session.artwork_token }}"
                    alt="{{ session.media_title }}"
                    class="w-full h-full object-cover"
                    {% if session.fallback_artwork_token %}
-                     onerror="this.onerror=null; this.src='{{ url_for("public.image_proxy") }}?token={{ session.fallback_artwork_token }}';"
+                     onerror="this.onerror=null; this.src='{{ url_for('public.image_proxy') }}?token={{ session.fallback_artwork_token }}';"
                    {% endif %} />
             {% else %}
               <div class="w-full h-full flex items-center justify-center bg-gray-200 dark:bg-gray-700">
@@ -128,13 +128,13 @@
                 <div class="flex justify-between items-center text-xs text-gray-500 dark:text-gray-400 mb-1">
                   <!-- Player status indicator -->
                   <div class="flex items-center justify-center w-4 h-4">
-                    {% if session.state == 'playing' %}
+                    {% if session.state == "playing" %}
                       <svg class="w-4 h-4 text-green-400"
                            fill="currentColor"
                            viewBox="0 0 24 24">
                         <path d="M8 5v14l11-7z" />
                       </svg>
-                    {% elif session.state == 'paused' %}
+                    {% elif session.state == "paused" %}
                       <svg class="w-4 h-4 text-yellow-400"
                            fill="currentColor"
                            viewBox="0 0 24 24">
@@ -209,7 +209,7 @@
                 </div>
                 <hr class="border-gray-300 dark:border-gray-700">
                 <!-- Technical Specifications -->
-                {% if session.server_type == 'audiobookshelf' %}
+                {% if session.server_type == "audiobookshelf" %}
                   <!-- Audiobook-specific details -->
                   <div class="space-y-2">
                     {% if session.audio_codec %}

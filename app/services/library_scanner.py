@@ -3,23 +3,37 @@
 This service handles scanning and synchronizing library metadata from media servers
 into the local database during application startup.
 
-This implementation performs an upsert (update existing, insert new) and soft-deletes
-(or removes) libraries that no longer exist on the remote server. Libraries that are
-referenced by invitations are preserved (disabled) instead of being hard-deleted so
-invite<->library associations remain intact.
+Reconciliation itself is delegated to ``media.service.upsert_scanned_libraries``,
+the same helper the invite modal and the server edit form use, so every scan path
+treats ``Library.enabled`` (the admin's saved invite default) identically.
 """
 
 import logging
+from functools import partial
 
 logger = logging.getLogger(__name__)
 
-# Timeout for individual server library scans (in seconds)
-# This prevents a single unreachable server from blocking startup
-LIBRARY_SCAN_TIMEOUT = 15
+# Read timeout of each request of a library scan (in seconds).
+LIBRARY_SCAN_TIMEOUT = 30
+
+# Total time limit for the scan of all servers (in seconds). A Plex scan
+# makes 3-4 calls one after the other (plex.tv sign-in, the plex.tv servers
+# API, the server root and the library sections), so the limit must be larger
+# than one read timeout. The startup scan runs in a background thread, so
+# this limit does not delay startup.
+LIBRARY_SCAN_DEADLINE = 60
+
+# Short connect timeout, so that an offline host fails fast.
+_LIBRARY_SCAN_CONNECT_TIMEOUT = 5
 
 
 def scan_all_server_libraries(show_logs: bool = True) -> tuple[int, list[str]]:
     """Scan libraries for all configured media servers.
+
+    The servers are scanned in parallel. The network calls run in worker
+    threads. The DB writes run in the calling thread, one short transaction
+    for each server. A server that does not answer in
+    ``LIBRARY_SCAN_DEADLINE`` seconds is reported as an error.
 
     Args:
         show_logs: Whether to output log messages during scanning
@@ -32,8 +46,8 @@ def scan_all_server_libraries(show_logs: bool = True) -> tuple[int, list[str]]:
     from sqlalchemy import inspect
 
     from app.extensions import db
-    from app.models import Library, MediaServer, invite_libraries
-    from app.services.media.service import get_client_for_media_server
+    from app.models import Library, MediaServer
+    from app.services.media import service as media_service
 
     # Check if the library table exists (in case migrations haven't run yet)
     inspector = inspect(db.engine)
@@ -46,85 +60,62 @@ def scan_all_server_libraries(show_logs: bool = True) -> tuple[int, list[str]]:
     total_scanned = 0
     errors = []
 
+    # Make the clients in this thread, from this thread's DB session.
+    scan_jobs = []
     for server in servers:
         try:
-            client = get_client_for_media_server(server)
-            libraries_dict = client.libraries()  # {external_id: name}
+            client = media_service.get_client_for_media_server(server)
+        except Exception as server_exc:
+            error_msg = f"Failed to scan libraries for {server.name}: {server_exc}"
+            errors.append(error_msg)
+            if show_logs:
+                logger.warning(error_msg)
+            continue
+        client.timeout = (_LIBRARY_SCAN_CONNECT_TIMEOUT, LIBRARY_SCAN_TIMEOUT)
+        scan_jobs.append((server, client))
 
-            # Normalize to dict if client returned list-like
-            if not isinstance(libraries_dict, dict):
-                libraries_dict = {
-                    str(k): str(v)
-                    for k, v in (
-                        libraries_dict.items()
-                        if hasattr(libraries_dict, "items")
-                        else libraries_dict
-                    )
-                }
+    def _scan(client):
+        scan_result = client.libraries()
+        return scan_result, client.libraries_scan_authoritative(scan_result)
 
-            # Load existing libraries for this server keyed by external_id
-            existing_libs = {
-                lib.external_id: lib
-                for lib in Library.query.filter_by(server_id=server.id).all()
-            }
-            old_count = len(existing_libs)
+    results = media_service.run_parallel(
+        [partial(_scan, client) for _server, client in scan_jobs],
+        deadline=LIBRARY_SCAN_DEADLINE,
+    )
 
-            incoming_ids = set()
-            updated_count = 0
-            inserted_count = 0
-            disabled_count = 0
-            deleted_count = 0
+    for (server, _client), (status, value) in zip(scan_jobs, results, strict=True):
+        server_name = server.name
+        try:
+            if status == "timeout":
+                raise TimeoutError(f"no answer within {LIBRARY_SCAN_DEADLINE} s")
+            if status == "error":
+                raise value
 
-            # Upsert incoming libraries: update existing, insert new
-            for external_id, name in libraries_dict.items():
-                incoming_ids.add(str(external_id))
-                if external_id in existing_libs:
-                    lib = existing_libs[external_id]
-                    # Update mutable attributes while preserving primary key
-                    lib.name = name
-                    lib.enabled = True
-                    updated_count += 1
-                else:
-                    lib = Library(
-                        external_id=external_id,
-                        name=name,
-                        server_id=server.id,
-                        enabled=True,
-                    )
-                    db.session.add(lib)
-                    inserted_count += 1
-                total_scanned += 1
+            scan_result, authoritative = value
+            before = Library.query.filter_by(server_id=server.id).count()
 
-            # Handle libraries that used to exist but weren't returned by the server
-            for ext, lib in existing_libs.items():
-                if ext not in incoming_ids:
-                    # If this library is referenced by any invitation, disable it to preserve associations
-                    referenced = db.session.execute(
-                        invite_libraries.select().where(
-                            invite_libraries.c.library_id == lib.id
-                        )
-                    ).first()
-                    if referenced:
-                        if lib.enabled:
-                            lib.enabled = False
-                            disabled_count += 1
-                    else:
-                        # Safe to remove since no invites reference it
-                        db.session.delete(lib)
-                        deleted_count += 1
-
+            media_service.upsert_scanned_libraries(
+                server, scan_result, authoritative=authoritative
+            )
             db.session.commit()
 
+            try:
+                scanned = len(scan_result)
+            except TypeError:
+                # Malformed result; upsert_scanned_libraries already no-opped.
+                scanned = 0
+            total_scanned += scanned
+
             if show_logs:
+                after = Library.query.filter_by(server_id=server.id).count()
                 logger.info(
-                    f"Refreshed {len(libraries_dict)} libraries for {server.name} "
-                    f"(existing={old_count}, updated={updated_count}, inserted={inserted_count}, "
-                    f"disabled={disabled_count}, deleted={deleted_count})"
+                    f"Refreshed {scanned} libraries for {server_name} "
+                    f"(rows {before} -> {after}, authoritative={authoritative})"
                 )
         except Exception as server_exc:
             # Rollback on error to keep session clean
             db.session.rollback()
-            error_msg = f"Failed to scan libraries for {server.name}: {server_exc}"
+            error_msg = f"Failed to scan libraries for {server_name}: {server_exc}"
             errors.append(error_msg)
             if show_logs:
                 logger.warning(error_msg)

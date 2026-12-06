@@ -7,9 +7,10 @@ msgid ""
 msgstr ""
 "Project-Id-Version: PROJECT VERSION\n"
 "Report-Msgid-Bugs-To: EMAIL@ADDRESS\n"
-"POT-Creation-Date: 2026-08-05 06:02+0000\n"
-"PO-Revision-Date: 2026-05-30 06:30+0000\n"
-"Last-Translator: nicobubulle <nicobubulle@gmail.com>\n"
+"POT-Creation-Date: 2026-12-06 11:55+0000\n"
+"PO-Revision-Date: 2026-11-25 12:56+0000\n"
+"Last-Translator: Ngoc Anthony Le "
+"<ngoc_anthony@users.noreply.hosted.weblate.org>\n"
 "Language-Team: French <https://hosted.weblate.org/projects/wizarr/wizarr-"
 "universal/fr/>\n"
 "Language: fr\n"
@@ -17,7 +18,7 @@ msgstr ""
 "Content-Type: text/plain; charset=UTF-8\n"
 "Content-Transfer-Encoding: 8bit\n"
 "Plural-Forms: nplurals=2; plural=n > 1;\n"
-"X-Generator: Weblate 2026.6.dev0\n"
+"X-Generator: Weblate 2026.12.dev0\n"
 "Generated-By: Babel 2.17.0\n"
 
 msgid "Failed to load settings"
@@ -46,6 +47,18 @@ msgstr "Impossible de récupérer les détails de la sessions"
 
 msgid "Failed to export activity data"
 msgstr "Impossible d'exporter les données d'activité"
+
+msgid "enabled"
+msgstr "activé"
+
+msgid "disabled"
+msgstr "désactivé"
+
+#, python-brace-format
+msgid "Activity tracking is {state}. The change can take up to 15 seconds."
+msgstr ""
+"Le suivi de l’activité est {state}. Le changement peut durer jusqu’à 15 "
+"secondes."
 
 msgid "Monitoring restarted"
 msgstr "Redémarrage de la surveillance"
@@ -117,7 +130,7 @@ msgstr ""
 "cours d’exécution."
 
 msgid "An internal error has occurred."
-msgstr "Une erreur interne s'est produite"
+msgstr "Une erreur interne s'est produite."
 
 msgid "Unknown"
 msgstr "Inconnu(e)"
@@ -146,11 +159,23 @@ msgstr "dans %(n)d m"
 msgid "soon"
 msgstr "bientôt"
 
+#, fuzzy
+msgid "Enter a valid email address, or leave the field empty."
+msgstr "Entrez une adresse email valide, ou laissez le champ vide."
+
 msgid "Admin created"
 msgstr "Administrateur créé"
 
 msgid "Admin updated"
 msgstr "Administrateur mis à jour"
+
+msgid "You cannot delete the last admin account."
+msgstr ""
+
+msgid ""
+"Other data, such as API keys, still belongs to this admin account. Remove it "
+"first, then delete the account."
+msgstr ""
 
 #, python-brace-format
 msgid "All passkeys for {} have been reset"
@@ -186,6 +211,11 @@ msgstr "L'authentification LDAP n'est pas activée"
 msgid "LDAP admin authentication is not allowed"
 msgstr "L'authentification LDAP n'est pas autorisée"
 
+msgid ""
+"LDAP admin sign-in needs an admin group. Set the Admin Group DN in the LDAP "
+"settings."
+msgstr ""
+
 msgid "Invalid LDAP credentials"
 msgstr "Identifiants LDAP invalides"
 
@@ -195,17 +225,21 @@ msgstr "DN de l'utilisateur introuvable dans la réponse LDAP"
 msgid "User is not authorized as an administrator"
 msgstr "Vous ne disposez pas des privilèges d'administrateur"
 
+msgid "Passkey required"
+msgstr ""
+
 msgid "Login successful"
 msgstr "Connexion réussie"
 
 msgid "LDAP authentication failed"
 msgstr "Authentification LDAP échouée"
 
+msgid "Sign in through Cloudflare Access to reach the admin pages."
+msgstr ""
+"Connectez-vous par Cloudflare Access pour accéder aux pages d'administration."
+
 msgid "Invalid username or password"
 msgstr "Nom d'utilisateur ou mot de passe invalide"
-
-msgid "No pending 2FA authentication"
-msgstr "Aucune authentification 2FA en attente"
 
 msgid "Authentication failed"
 msgstr "Authentification échouée"
@@ -244,6 +278,24 @@ msgid ""
 msgstr ""
 "Un problème est survenu lors de la configuration de votre accès. Veuillez "
 "contacter l'administrateur du serveur."
+
+msgid "This invitation has already been used."
+msgstr ""
+
+msgid "This invitation is being used right now. Try again later."
+msgstr ""
+
+msgid ""
+"Your Plex username is already used by another account on this server. Ask "
+"the server admin for help."
+msgstr ""
+
+msgid "Your account could not be created. Contact the server administrator."
+msgstr ""
+
+#, python-format
+msgid "Wizarr could not create your account on %(servers)s. Try again."
+msgstr ""
 
 msgid "Settings saved successfully!"
 msgstr "Les paramètres ont bien été enregistrés !"
@@ -304,6 +356,11 @@ msgstr "LDAP n'est pas configuré"
 msgid "Failed to list LDAP users: %(error)s"
 msgstr "Échec de la récupération de la liste des utilisateurs LDAP : %(error)s"
 
+msgid ""
+"This Wizarr instance has no admin account. On the server, run the recovery "
+"tool and choose option 4 to create one."
+msgstr ""
+
 msgid "Admin account created – welcome!"
 msgstr "Compte administrateur créé – Bienvenue !"
 
@@ -342,9 +399,6 @@ msgstr ""
 msgid "Continue to Invite"
 msgstr "Continuer vers l'invitation"
 
-msgid "Please log in to continue"
-msgstr "Veuillez vous connecter pour continuer"
-
 msgid ""
 "Unable to load wizard steps. Setup complete! Welcome to your media server."
 msgstr ""
@@ -366,6 +420,13 @@ msgstr "Impossible de charger les étapes de l'assistant. Veuillez réessayer."
 
 msgid "This bundle has no steps to preview."
 msgstr "Ce composant ne contient aucune étape à prévisualiser."
+
+msgid ""
+"Cannot save the change because it conflicts with other wizard data. Refresh "
+"the page and try again."
+msgstr ""
+"Sauvegarde impossible parce qu'il entre en conflit avec d'autres données "
+"d'assistant. Rafraîchissez la page et réessayez."
 
 #, python-brace-format
 msgid "Cleaned up {} orphaned step(s)"
@@ -460,7 +521,21 @@ msgid "New Password"
 msgstr "Nouveau mot de passe"
 
 msgid "Please confirm the new password."
-msgstr "Veuillez confirmer le nouveau mot de passe"
+msgstr "Veuillez confirmer le nouveau mot de passe."
+
+#, python-format
+msgid ""
+"This LDAP filter is not valid. Enter one complete filter in parentheses, for "
+"example %(example)s."
+msgstr ""
+"Ce filtre LDAP n'est pas valide. Entrez un filtre complet entre parenthèses, "
+"par exemple %(example)s."
+
+msgid "User Sync Filter"
+msgstr "Filtre Sync utilisateur"
+
+msgid "Choose an admin group to allow admin login via LDAP."
+msgstr ""
 
 msgid "Server Type"
 msgstr "Type de serveur"
@@ -483,18 +558,46 @@ msgstr "Autoriser les téléchargements"
 msgid "Allow Live TV"
 msgstr "Autoriser l'accès à la TV en direct"
 
-msgid "Overseerr/Ombi URL"
-msgstr "URL Overseerr/Ombi"
+msgid "Seerr/Ombi URL"
+msgstr "URL Seerr/Ombi"
 
 msgid "Ombi API Key"
 msgstr "Clé d'API Ombi"
 
-#, fuzzy
 msgid "Discord ID"
-msgstr "Votre ID de serveur Discord"
+msgstr "Votre ID Discord"
 
 msgid "External URL"
 msgstr "URL externe"
+
+msgid ""
+"This page is out of date or your session expired. Reload the page and try "
+"again."
+msgstr ""
+
+#, python-format
+msgid "Too many attempts. Wait %(seconds)s seconds and try again."
+msgstr ""
+
+msgid ""
+"Wizarr does not connect to link-local or cloud metadata addresses "
+"(169.254.x.x, fe80::/10, fd00:ec2::254, 100.100.100.200). Use the LAN "
+"address or the host name of the server."
+msgstr ""
+
+msgid "The URL is not valid."
+msgstr ""
+
+msgid "The URL must start with http:// or https://."
+msgstr ""
+
+msgid "The URL must include a host name or an IP address."
+msgstr ""
+
+msgid ""
+"The server redirected to a different host or port. Wizarr does not follow "
+"it. Enter the address that the server redirects to."
+msgstr ""
 
 #, python-format
 msgid "Server returned status code %(status_code)s"
@@ -559,30 +662,45 @@ msgstr "Kavita"
 msgid "Navidrome"
 msgstr "Navidrome"
 
-msgid "Invalid API token or insufficient permissions."
-msgstr "Jeton d'API invalide ou autorisations insuffisantes."
-
-msgid "API token lacks required permissions."
-msgstr "Le jeton d'API n'a pas les autorisations nécessaires."
+msgid "Invalid API token, or the token does not have the 'user:read' ACL."
+msgstr "Le jeton d'API invalide, ou le jeton n'a pas l'ACL 'utilisateur:read'."
 
 msgid "Could not connect to Drop server."
-msgstr ""
+msgstr "Impossible de se connecter au serveur Drop."
 
 msgid "Connection to Drop server timed out."
-msgstr ""
+msgstr "La connexion au serveur Drop a expiré."
 
 msgid "Drop API not found. Check the server URL."
-msgstr ""
+msgstr "L’API Drop est introuvable. Vérifiez l’URL du serveur."
 
 msgid "Drop"
+msgstr "Suppression"
+
+#, python-brace-format
+msgid "No default steps found for server type: {}"
+msgstr "Pas d'étapes par défaut trouvées pour le type de serveur: {}"
+
+msgid "This username is already taken. Choose another username."
 msgstr ""
 
-#, fuzzy, python-brace-format
-msgid "No default steps found for server type: {}"
-msgstr "Aucune étape trouvée pour le type de serveur : {}"
+msgid "Please correct the highlighted fields."
+msgstr ""
 
 msgid "Admin"
 msgstr "Administrateur"
+
+msgid ""
+"Wizarr receives requests through a reverse proxy, but TRUST_PROXY_HEADERS is "
+"off. The rate limits then count all visitors together. Set "
+"TRUST_PROXY_HEADERS=true when only the proxy can reach Wizarr."
+msgstr ""
+
+msgid "Read more"
+msgstr ""
+
+msgid "Close"
+msgstr "Fermer"
 
 msgid "Profile"
 msgstr "Profil"
@@ -594,104 +712,112 @@ msgid "Complete your access"
 msgstr "Complétez votr accès"
 
 msgid "Choose a password for the remaining servers"
-msgstr ""
+msgstr "Choisissez un mot de passe pour les serveurs restants"
 
-#, fuzzy
 msgid "Confirm Password"
-msgstr "Mot de passe"
+msgstr "Confirmer le mot de passe"
 
 msgid "Generate a strong random password instead"
-msgstr ""
+msgstr "Générez plutôt un mot de passe fort aléatoire"
 
 msgid "Continue"
-msgstr ""
+msgstr "Continuer"
+
+msgid "Invitation Code"
+msgstr "Code d'invitation"
+
+msgid "Wizarr"
+msgstr "Wizarr"
+
+msgid "Enter Code to Continue"
+msgstr "Entrez le code pour continuer"
+
+msgid "Enter your code"
+msgstr "Entrez votre code"
 
 msgid "Complete your account setup for local servers"
-msgstr ""
+msgstr "Complétez la configuration de votre compte pour les serveurs locaux"
 
 msgid "Complete Your Account Setup"
-msgstr ""
+msgstr "Terminez la configuration de votre compte"
 
 msgid "Plex Authentication Complete!"
-msgstr ""
+msgstr "Authentification Plex terminée!"
 
 msgid "Now please set a password for your local server accounts."
 msgstr ""
+"Veuillez maintenant définir un mot de passe pour vos comptes de serveurs "
+"locaux."
 
-#, fuzzy
 msgid "Local Servers"
-msgstr "Serveur"
+msgstr "Serveurs locaux"
 
 msgid "Set Password for Local Servers"
-msgstr ""
+msgstr "Définir le mot de passe pour les serveurs locaux"
 
 msgid "Error!"
-msgstr ""
+msgstr "Erreur!"
 
 #, fuzzy
 msgid "Your username"
-msgstr "Nom d’utilisateur"
+msgstr "Votre nom d'utilisateur"
 
 msgid "Email Address"
-msgstr ""
+msgstr "Adresse e-mail"
 
 msgid "your.email@example.com"
-msgstr ""
+msgstr "your.email@example.com"
 
-#, fuzzy
 msgid "Your password"
-msgstr "Mot de passe"
+msgstr "Votre mot de passe"
 
 msgid "Confirm your password"
-msgstr ""
+msgstr "Confirmez votre mot de passe"
 
 msgid "I agree to the"
-msgstr ""
+msgstr "J’accepte les"
 
 msgid "Terms and Conditions"
-msgstr ""
+msgstr "Conditions générales d’utilisation"
 
 msgid "Complete Setup"
-msgstr ""
+msgstr "Configuration complete"
 
-#, fuzzy
 msgid "Setting up..."
-msgstr "Paramètres"
+msgstr "Configuration..."
 
 msgid "What happens next?"
-msgstr ""
+msgstr "Que se passe-t-il ensuite ?"
 
 msgid "Your Plex account is already set up and ready to use"
-msgstr ""
+msgstr "Votre compte Plex est déjà configuré et prêt à être utilisé"
 
 msgid "This password will be used to create accounts on your local servers"
 msgstr ""
+"Ce mot de passe sera utilisé pour créer des comptes sur vos serveurs locaux"
 
 msgid "You'll be redirected to the setup wizard to complete configuration"
 msgstr ""
+"Vous serez redirigé vers l’assistant de configuration pour terminer la "
+"configuration"
 
 msgid "Only want to use Plex?"
-msgstr ""
+msgstr "Vous souhaitez utiliser uniquement Plex ?"
 
 msgid "Skip local servers"
-msgstr ""
+msgstr "Ignorer les serveurs locaux"
 
-#, fuzzy
 msgid "Password too short"
-msgstr "Mot de passe"
+msgstr "Mot de passe trop court"
 
 msgid "Password strength: Medium"
-msgstr ""
+msgstr "Niveau de sécurité du mot de passe : moyen"
 
 msgid "Password strength: Strong"
-msgstr ""
+msgstr "Niveau de sécurité du mot de passe : élevé"
 
 msgid "Passwords do not match"
-msgstr ""
-
-#, fuzzy
-msgid "Wizarr"
-msgstr "Assistant"
+msgstr "Les mots de passe ne correspondent pas"
 
 msgid "Invalid Invitation"
 msgstr "Invitation Invalide"
@@ -699,23 +825,26 @@ msgstr "Invitation Invalide"
 msgid ""
 "This invitation link is no longer valid. Please request a new invitation."
 msgstr ""
+"Ce lien d'invitation n'est plus valide. Veuillez demander une nouvelle "
+"invitation."
 
 msgid "Two-Factor Authentication"
-msgstr ""
+msgstr "Authentification à deux facteurs"
 
 msgid "Login"
 msgstr "Connexion"
 
+#, fuzzy
 msgid "This is the administrator login page."
-msgstr ""
+msgstr "Voici la page de connexion de l'administrateur."
 
 #, fuzzy
 msgid "Go to your media server instead"
-msgstr "Votre ID de serveur Discord"
+msgstr "Accédez plutôt à votre serveur média"
 
-#, python-brace-format
+#, fuzzy, python-brace-format
 msgid "Welcome back, {}!"
-msgstr ""
+msgstr "Bon retour parmi nous, {} !"
 
 msgid "Please authenticate with your passkey to complete login."
 msgstr ""
@@ -806,13 +935,11 @@ msgstr ""
 msgid "Reset Your Password"
 msgstr "Mot de passe"
 
-#, fuzzy
 msgid "Choose a new password"
-msgstr "Modifier le mot de passe"
+msgstr "Choisissez un nouveau mot de passe"
 
-#, fuzzy
 msgid "For user:"
-msgstr "Supprimer l'utilisateur"
+msgstr "Pour l'utilisateur :"
 
 msgid "This link expires on"
 msgstr ""
@@ -820,7 +947,6 @@ msgstr ""
 msgid "Enter new password (8-128 characters)"
 msgstr ""
 
-#, fuzzy
 msgid "Confirm new password"
 msgstr "Confirmer le nouveau mot de passe"
 
@@ -861,6 +987,36 @@ msgstr ""
 msgid "Log in to your media server with your username and new password."
 msgstr ""
 
+msgid "Signing you in"
+msgstr ""
+
+msgid "Finishing up with Plex. This only takes a moment."
+msgstr ""
+
+msgid "Back to your invitation"
+msgstr ""
+
+msgid "Nothing to finish"
+msgstr ""
+
+msgid "Open your invitation link again to sign in with Plex."
+msgstr ""
+
+msgid "All set"
+msgstr ""
+
+msgid "Taking you to the next step..."
+msgstr ""
+
+msgid "Sign-in failed"
+msgstr ""
+
+msgid "That took too long"
+msgstr ""
+
+msgid "We did not hear back from Plex. Please try signing in again."
+msgstr ""
+
 msgid "Administrator"
 msgstr "Administrateur"
 
@@ -888,15 +1044,6 @@ msgstr "À rejoindre"
 
 msgid "Join the ultimate media server experience."
 msgstr "Rejoignez l'expérience multimédia ultime."
-
-msgid "Enter Code to Continue"
-msgstr "Entrez le code pour continuer"
-
-msgid "Invitation Code"
-msgstr "Code d'invitation"
-
-msgid "Enter your code"
-msgstr "Entrez votre code"
 
 msgid "Join Server"
 msgstr "Rejoindre le serveur"
@@ -1124,14 +1271,19 @@ msgstr ""
 msgid "Basic Access"
 msgstr "Accès simple"
 
-msgid "Close"
-msgstr "Fermer"
-
 #, fuzzy
 msgid "Edit User"
 msgstr "Modifier le serveur"
 
 msgid "Close modal"
+msgstr ""
+
+msgid "Update"
+msgstr "Mettre à jour"
+
+msgid ""
+"Wizarr keeps this address for the Jellyfin, Emby and local accounts of this "
+"user. Wizarr does not send it to the media server."
 msgstr ""
 
 #, fuzzy
@@ -1182,9 +1334,6 @@ msgstr "Gestion des utilisateurs"
 msgid "Expiry date"
 msgstr "Date d'expiration"
 
-msgid "Update"
-msgstr "Mettre à jour"
-
 msgid "Current expiry"
 msgstr "Date d'expiration actuelle"
 
@@ -1200,6 +1349,12 @@ msgstr "Ajouter des notes à propos de cet utilisateur…"
 
 msgid "Update Notes"
 msgstr "Mettre à jour les notes"
+
+msgid "Sync users from media servers"
+msgstr ""
+
+msgid "Sync"
+msgstr ""
 
 msgid "Link"
 msgstr "Lier"
@@ -1308,6 +1463,12 @@ msgstr ""
 msgid "Failed to complete passkey registration"
 msgstr ""
 
+msgid "Request refused."
+msgstr ""
+
+msgid "Go back"
+msgstr ""
+
 msgid "Permission denied."
 msgstr "Permission refusée."
 
@@ -1320,6 +1481,9 @@ msgstr "Il manque quelque chose."
 msgid "Sorry, we can't find that page. It doesn't seem to exist!"
 msgstr ""
 "Désolé, nous ne trouvons pas cette page. On dirait qu'elle n'existe pas !"
+
+msgid "Slow down."
+msgstr ""
 
 msgid "Internal Server Error."
 msgstr "Erreur interne du serveur."
@@ -1346,20 +1510,25 @@ msgstr ""
 msgid "Edit Connection"
 msgstr ""
 
-msgid "Overseerr/Jellyseerr Information"
+msgid "Seerr Information"
 msgstr ""
 
 msgid ""
-"Overseerr and Jellyseerr automatically import new users by default. No API "
-"connection is required for Wizarr integration."
-msgstr ""
-
-msgid "To enable auto-import:"
+"Seerr creates an account the first time someone signs in, so by default an "
+"invited user has no account there until they visit and log in themselves. "
+"Overseerr and Jellyseerr, which merged into Seerr, work the same way."
 msgstr ""
 
 msgid ""
-"Go to your Overseerr/Jellyseerr Settings → Users → Enable 'Auto-approve new "
-"users' and 'Import Jellyfin/Plex users'"
+"Set the Service URL and turn on account creation below, and Wizarr signs "
+"them in during the invite so their account exists before they arrive. This "
+"uses the service's own sign-in route rather than an API key, so it needs "
+"'Enable New Plex Sign-In' under its Settings → Users."
+msgstr ""
+
+msgid ""
+"Must be https if the service has CSRF protection enabled, which sets its "
+"cookies Secure."
 msgstr ""
 
 msgid "Testing connection..."
@@ -1412,6 +1581,12 @@ msgstr ""
 msgid "New Agent"
 msgstr "Nouvel Agent"
 
+msgid "User Key"
+msgstr ""
+
+msgid "API Token"
+msgstr ""
+
 msgid "Channel ID"
 msgstr "ID de canal"
 
@@ -1446,6 +1621,9 @@ msgstr "Tester & Créer l'Agent"
 msgid "Add Server"
 msgstr "Ajouter un serveur"
 
+msgid "Hide new users from login screens"
+msgstr ""
+
 msgid "Test & Add"
 msgstr "Tester et ajouter"
 
@@ -1478,6 +1656,12 @@ msgstr "Tester & sauvegarder les changements"
 
 msgid "Edit Server"
 msgstr "Modifier le serveur"
+
+msgid "Loading…"
+msgstr "Chargement…"
+
+msgid "Please select at least one server for the invitation."
+msgstr "Veuillez sélectionner au moins un serveur pour l'invitation."
 
 msgid "Create Invitation"
 msgstr "Créer une invitation"
@@ -1512,42 +1696,6 @@ msgstr ""
 msgid "Automatic"
 msgstr "Automatique"
 
-msgid "Advanced Options"
-msgstr "Options avancées"
-
-msgid "Invite Settings"
-msgstr "Paramètres d'invitation"
-
-msgid "Unlimited Usages"
-msgstr "Utilisations illimitées"
-
-msgid "Duration"
-msgstr "Durée"
-
-msgid "in days"
-msgstr "en jours"
-
-msgid "Show Information"
-msgstr "Montrer les informations"
-
-msgid ""
-"When set, invited user(s) will be removed from the Plex server after a "
-"number of days. (1-999)"
-msgstr ""
-"Si sélectionné, les utilisateurs invités seront retirés du serveur Plex "
-"après plusieurs jours. (1-999)"
-
-#, fuzzy
-msgid "LDAP Integration"
-msgstr "Accepter l'invitation"
-
-#, fuzzy
-msgid "Create LDAP User"
-msgstr "Créer une clé API"
-
-msgid "Automatically create an LDAP user when this invitation is accepted"
-msgstr ""
-
 msgid "Target servers"
 msgstr "Serveurs cibles"
 
@@ -1574,8 +1722,38 @@ msgstr ""
 msgid "Select Libraries"
 msgstr "Sélectionner les bibliothèques"
 
-msgid "Loading…"
-msgstr "Chargement…"
+msgid "Advanced Options"
+msgstr "Options avancées"
+
+msgid "Invite Settings"
+msgstr "Paramètres d'invitation"
+
+msgid "Unlimited Usages"
+msgstr "Utilisations illimitées"
+
+msgid "Duration"
+msgstr "Durée"
+
+msgid "in days"
+msgstr "en jours"
+
+msgid ""
+"When set, invited user(s) will be removed from the Plex server after a "
+"number of days. (1-999)"
+msgstr ""
+"Si sélectionné, les utilisateurs invités seront retirés du serveur Plex "
+"après plusieurs jours. (1-999)"
+
+#, fuzzy
+msgid "LDAP Integration"
+msgstr "Accepter l'invitation"
+
+#, fuzzy
+msgid "Create LDAP User"
+msgstr "Créer une clé API"
+
+msgid "Automatically create an LDAP user when this invitation is accepted"
+msgstr ""
 
 msgid "Successfully generated an Invitation!"
 msgstr "Invitation générée avec succès !"
@@ -1591,9 +1769,6 @@ msgstr "Le lien a été copié dans le presse-papiers !"
 
 msgid "Create Another"
 msgstr "En créer un autre"
-
-msgid "Please select at least one server for the invitation."
-msgstr "Veuillez sélectionner au moins un serveur pour l'invitation."
 
 #, fuzzy
 msgid "Password Reset Link"
@@ -1698,8 +1873,8 @@ msgstr ""
 msgid "Your Discord server ID"
 msgstr "Votre ID de serveur Discord"
 
-msgid "URL to your Overseerr/Ombi instance"
-msgstr "URL vers votre instance Overseerr/Ombi"
+msgid "URL to your Seerr/Ombi instance"
+msgstr ""
 
 msgid "Create Step"
 msgstr "Créer une étape"
@@ -1716,6 +1891,12 @@ msgstr "Ajouté récemment"
 
 msgid "Show recent content"
 msgstr "Afficher le contenu récent"
+
+msgid "Collection Media"
+msgstr ""
+
+msgid "Show media from a Plex collection"
+msgstr ""
 
 msgid "Button"
 msgstr ""
@@ -1740,6 +1921,53 @@ msgstr "Aucune clé d'API"
 
 msgid "Get started by creating a new API key."
 msgstr "Commencez en crééant une nouvelle clé d'API."
+
+msgid "Content Restrictions"
+msgstr ""
+
+msgid ""
+"Plex hides content from the invited user with these filters. Separate values "
+"with commas. Leave a field empty for no filter. Requires Plex Pass."
+msgstr ""
+
+msgid "Movies"
+msgstr ""
+
+msgid "E.g. G, PG, PG-13"
+msgstr ""
+
+msgid "E.g. R, NC-17"
+msgstr ""
+
+msgid "TV Shows"
+msgstr ""
+
+msgid "E.g. TV-Y, TV-G"
+msgstr ""
+
+msgid "E.g. TV-MA"
+msgstr ""
+
+msgid "Music"
+msgstr ""
+
+msgid "Exclude labels"
+msgstr ""
+
+msgid "E.g. private"
+msgstr ""
+
+msgid "Allow only labels"
+msgstr ""
+
+msgid "E.g. kids"
+msgstr ""
+
+msgid "Allow only ratings"
+msgstr ""
+
+msgid "Exclude ratings"
+msgstr ""
 
 msgid "Media Servers"
 msgstr "Serveurs de médias"
@@ -1796,8 +2024,11 @@ msgstr "Nom de la connexion"
 msgid "Media Server"
 msgstr "Serveur de médias"
 
-msgid "Overseerr (Info)"
-msgstr "Overseerr (Info)"
+msgid "Seerr"
+msgstr ""
+
+msgid "Seerr (Info)"
+msgstr ""
 
 msgid "Ombi"
 msgstr "Ombi"
@@ -1836,6 +2067,11 @@ msgstr "Affichage"
 
 msgid "Configure how your application appears to users"
 msgstr "Configurez la façon dont votre application apparaît aux utilisateurs"
+
+msgid ""
+"Which server's posters fill the background of the public join page. 'The "
+"server the invite is for' shows nothing without a valid invite."
+msgstr ""
 
 msgid "Access Control"
 msgstr "Contrôle d'accès"
@@ -1963,6 +2199,11 @@ msgstr "Enregistrer les paramètres"
 msgid "Where to find users and groups"
 msgstr ""
 
+msgid ""
+"Optional. User sync imports only the users that match this filter and the "
+"user object class. Login does not use this filter."
+msgstr ""
+
 msgid "Optional - only needed for admin group restriction"
 msgstr ""
 
@@ -2005,7 +2246,9 @@ msgstr ""
 msgid "Enable admin login using LDAP credentials"
 msgstr ""
 
-msgid "Optional: Restrict admin access to members of this LDAP group"
+msgid ""
+"Required for admin login via LDAP: only members of this LDAP group can sign "
+"in as admins"
 msgstr ""
 
 msgid "Notification Agents"
@@ -2065,16 +2308,21 @@ msgstr ""
 "Le serveur de médias qui doit déclencher des invitations vers ce service "
 "externe"
 
-msgid "Open your Overseerr/Jellyseerr admin panel"
-msgstr "Ouvrez votre panneau d'administration Overseerr/Jellyseerr"
-
-msgid "Navigate to Settings → Users"
-msgstr "Naviguez vers Paramètres → Utilisateurs"
-
-msgid "Enable 'Auto-approve new users'"
+msgid "To have Wizarr create the account instead:"
 msgstr ""
 
-msgid "Enable 'Import Jellyfin/Plex users'"
+msgid "Set the Service URL below"
+msgstr ""
+
+msgid "Turn on account creation below"
+msgstr ""
+
+msgid "In the service, enable Settings → Users → 'Enable New Plex Sign-In'"
+msgstr ""
+
+msgid ""
+"This uses the service's own sign-in route, so there is no API key to "
+"configure."
 msgstr ""
 
 msgid "The full URL to your external service instance"
@@ -2317,6 +2565,12 @@ msgstr "Configurer Wizarr"
 msgid "Create an account"
 msgstr "Créer un compte"
 
+msgid "Pagination"
+msgstr ""
+
+msgid "Show more"
+msgstr ""
+
 msgid "Unlimited"
 msgstr "Illimité"
 
@@ -2386,6 +2640,25 @@ msgstr "Mot de passe actuel"
 msgid "Remove user"
 msgstr "Supprimer l'utilisateur"
 
+msgid "Setup Guide"
+msgstr ""
+
+msgid "Select your server to open its setup guide."
+msgstr ""
+
+#, python-format
+msgid "Open the setup guide for %(name)s"
+msgstr ""
+
+msgid ""
+"This page is for invited users. Open the link from your invitation to start."
+msgstr ""
+
+msgid ""
+"If you already accepted your invitation, ask the server administrator for "
+"help."
+msgstr ""
+
 #, fuzzy
 msgid "Before Invitation"
 msgstr "Créer une invitation"
@@ -2399,6 +2672,619 @@ msgstr "Précédent"
 
 msgid "Click the link in this step to be able to continue"
 msgstr "Cliquez le lien dans cette étape pour continuer"
+
+msgid "What is Audiobookshelf?"
+msgstr ""
+
+msgid "Welcome to Our Audiobookshelf Server"
+msgstr ""
+
+msgid ""
+"Great news — you now have access to our **audiobook & podcast library** "
+"through Audiobookshelf!"
+msgstr ""
+
+msgid ""
+"Audiobookshelf is a self-hosted audiobook and podcast server that lets "
+"people share their audio collections with friends and family. If you're "
+"here, it means you've been invited to join ours — welcome!"
+msgstr ""
+
+msgid "What You'll Get"
+msgstr ""
+
+msgid "Access to our constantly updated audiobooks and podcasts"
+msgstr ""
+
+msgid "Listen on-demand or download for offline listening"
+msgstr ""
+
+msgid "Track your progress across all devices"
+msgstr ""
+
+msgid "Download Audiobookshelf Clients"
+msgstr ""
+
+msgid ""
+"Audiobookshelf has many clients from which you can listen to our audiobooks!"
+msgstr ""
+
+msgid "Listen Anywhere"
+msgstr ""
+
+msgid ""
+"Audiobookshelf works almost everywhere — install the app on your favourite "
+"devices:"
+msgstr ""
+
+msgid "Web App"
+msgstr ""
+
+msgid "Tips for the best experience"
+msgstr ""
+
+msgid "Get the best listening experience"
+msgstr ""
+
+msgid ""
+"Audiobookshelf offers great features, but here's how to make sure you get "
+"the best experience:"
+msgstr ""
+
+msgid "Download for offline listening"
+msgstr ""
+
+msgid "Tap any audiobook → Download to enjoy without internet"
+msgstr ""
+
+msgid "Adjust playback speed"
+msgstr ""
+
+msgid "Player controls → set speed from 0.5x to 3x"
+msgstr ""
+
+msgid "Enable sleep timer"
+msgstr ""
+
+msgid "Perfect for bedtime listening — auto-stops playback"
+msgstr ""
+
+msgid "Happy listening!"
+msgstr ""
+
+msgid "Go to Audiobookshelf"
+msgstr ""
+
+msgid "What is Emby?"
+msgstr ""
+
+msgid "Welcome to Our Emby Server"
+msgstr ""
+
+msgid "Great news — you now have access to our **media library** through Emby!"
+msgstr ""
+
+msgid ""
+"Emby is a powerful media server that lets people share their film and TV "
+"libraries with friends and family. If you're here, it means you've been "
+"invited to join ours — welcome!"
+msgstr ""
+
+msgid "Access to our constantly updated list of movies and shows"
+msgstr ""
+
+msgid "Watch on-demand or download for offline viewing"
+msgstr ""
+
+msgid "Personalised watchlists & recommendations"
+msgstr ""
+
+msgid "Download Emby Clients"
+msgstr ""
+
+msgid "Emby has many clients from which you can view our media!"
+msgstr ""
+
+msgid "Watch Anywhere"
+msgstr ""
+
+msgid ""
+"Emby works almost everywhere — install the app on your favourite devices:"
+msgstr ""
+
+msgid "Mobile"
+msgstr ""
+
+msgid "iOS & Android phones/tablets"
+msgstr ""
+
+msgid "Desktop"
+msgstr ""
+
+msgid "Windows, macOS, Linux"
+msgstr ""
+
+msgid "Smart TVs & Streaming Devices"
+msgstr ""
+
+msgid "Apple TV, Fire TV, Roku, Chromecast, Android TV"
+msgstr ""
+
+msgid "Consoles"
+msgstr ""
+
+msgid "PlayStation & Xbox"
+msgstr ""
+
+msgid "Watch instantly in your browser"
+msgstr ""
+
+msgid "⬇️ Download Emby Clients"
+msgstr ""
+
+msgid "Get the best quality"
+msgstr ""
+
+msgid ""
+"Emby offers great quality, but here's how to make sure you get the best "
+"experience:"
+msgstr ""
+
+msgid "Force original quality"
+msgstr ""
+
+msgid "Settings → Playback → set"
+msgstr ""
+
+msgid "to"
+msgstr ""
+
+msgid "Maximum"
+msgstr ""
+
+msgid "Enable hardware decoding"
+msgstr ""
+
+msgid "Settings → Playback → enable for smoother 4K"
+msgstr ""
+
+msgid "Use a wired connection"
+msgstr ""
+
+msgid "if you're on a smart-TV for stutter-free 4K."
+msgstr ""
+
+msgid "Happy viewing!"
+msgstr ""
+
+msgid "Go to Emby"
+msgstr ""
+
+msgid "What is Jellyfin?"
+msgstr ""
+
+msgid "Welcome to Our Jellyfin Server"
+msgstr ""
+
+msgid ""
+"Great news — you now have access to our **media library** through Jellyfin!"
+msgstr ""
+
+msgid ""
+"Jellyfin is a free, open-source media server that lets people share their "
+"film and TV libraries with friends and family. If you're here, it means "
+"you've been invited to join ours — welcome!"
+msgstr ""
+
+msgid "Download Jellyfin Clients"
+msgstr ""
+
+msgid "Jellyfin has many clients from which you can view our media!"
+msgstr ""
+
+msgid ""
+"Jellyfin works almost everywhere — install the app on your favourite devices:"
+msgstr ""
+
+msgid "⬇️ Download Jellyfin Clients"
+msgstr ""
+
+msgid ""
+"Jellyfin offers great quality, but here's how to make sure you get the best "
+"experience:"
+msgstr ""
+
+msgid "Go to Jellyfin"
+msgstr ""
+
+msgid "Welcome to your digital library"
+msgstr ""
+
+msgid "Great news! You now have access to our comic and manga collection."
+msgstr ""
+
+msgid ""
+"Kavita lets people share their digital libraries with friends. Read comics, "
+"manga, and books directly in your browser or mobile app."
+msgstr ""
+
+msgid "How do I read stuff?"
+msgstr ""
+
+msgid ""
+"Open Kavita in your browser, sign in with your new account, and start "
+"reading. You can also use mobile apps for a better experience."
+msgstr ""
+
+msgid "Open Kavita"
+msgstr ""
+
+msgid "Want to read on your phone?"
+msgstr ""
+
+msgid "Download a comic reader app for the best mobile experience."
+msgstr ""
+
+msgid "Android"
+msgstr ""
+
+msgid "Popular manga reader with Kavita support"
+msgstr ""
+
+msgid "Great for comics and books"
+msgstr ""
+
+msgid "iOS"
+msgstr ""
+
+msgid "Premium comic reader with Kavita integration"
+msgstr ""
+
+msgid "Full-featured comic reader"
+msgstr ""
+
+msgid "Connect your app"
+msgstr ""
+
+msgid "Use this OPDS URL in your reader app:"
+msgstr ""
+
+msgid "Login with your Kavita username and password."
+msgstr ""
+
+msgid "Your library includes"
+msgstr ""
+
+msgid ""
+"Browse collections of comics, manga, light novels, and digital books. "
+"Everything is organized by series and automatically tracks your reading "
+"progress."
+msgstr ""
+
+msgid "Cool features"
+msgstr ""
+
+msgid "Pick up exactly where you left off"
+msgstr ""
+
+msgid "Create custom reading lists"
+msgstr ""
+
+msgid "Find content by title, author, or genre"
+msgstr ""
+
+msgid "Easy on the eyes for night reading"
+msgstr ""
+
+msgid "Get the best reading experience"
+msgstr ""
+
+msgid "Kavita has some handy settings to make reading more comfortable:"
+msgstr ""
+
+msgid "Set reading direction"
+msgstr ""
+
+msgid "Settings → Reader → set manga to right-to-left"
+msgstr ""
+
+msgid "Enable dark mode"
+msgstr ""
+
+msgid "Perfect for night reading"
+msgstr ""
+
+msgid "Use keyboard shortcuts"
+msgstr ""
+
+msgid "Space for next page, arrows to navigate"
+msgstr ""
+
+msgid "What is Komga?"
+msgstr ""
+
+msgid "Welcome to Our Komga Server"
+msgstr ""
+
+msgid ""
+"Great news — you now have access to our **digital comic and manga library** "
+"through Komga!"
+msgstr ""
+
+msgid ""
+"Komga is a free, open-source media server designed specifically for comics, "
+"manga, and digital books. If you're here, it means you've been invited to "
+"join our library — welcome!"
+msgstr ""
+
+msgid "Access to our constantly updated collection of comics and manga"
+msgstr ""
+
+msgid "Read online directly in your browser"
+msgstr ""
+
+msgid "Download for offline reading on your favorite devices"
+msgstr ""
+
+msgid "Track your reading progress automatically"
+msgstr ""
+
+msgid "Support for multiple formats (CBZ, CBR, PDF, EPUB)"
+msgstr ""
+
+msgid "Download Komga Clients"
+msgstr ""
+
+msgid ""
+"Komga has many compatible readers from which you can enjoy your comics and "
+"manga!"
+msgstr ""
+
+msgid "Read Anywhere"
+msgstr ""
+
+msgid ""
+"Komga works with many popular comic readers — install apps on your favorite "
+"devices:"
+msgstr ""
+
+msgid "iOS (Panels, Chunky) & Android (Mihon/Tachiyomi, Komga Client)"
+msgstr ""
+
+msgid "Windows (CDisplayEx, YACReader), macOS & Linux (YACReader)"
+msgstr ""
+
+msgid "Tablets"
+msgstr ""
+
+msgid "iPad & Android tablets with comic reader apps"
+msgstr ""
+
+msgid "Read instantly in your browser at"
+msgstr ""
+
+msgid "E-Readers"
+msgstr ""
+
+msgid "KOReader and other OPDS-compatible readers"
+msgstr ""
+
+msgid "📚 View Compatible Readers"
+msgstr ""
+
+msgid "Library Features"
+msgstr ""
+
+msgid "Komga Features"
+msgstr ""
+
+msgid "Discover all the features available to enhance your reading experience!"
+msgstr ""
+
+msgid "Reading Experience"
+msgstr ""
+
+msgid "Webtoon Mode"
+msgstr ""
+
+msgid "Perfect for manga and webtoons with continuous scrolling"
+msgstr ""
+
+msgid "Page-by-Page"
+msgstr ""
+
+msgid "Traditional comic book reading experience"
+msgstr ""
+
+msgid "Zoom & Pan"
+msgstr ""
+
+msgid "Get detailed views of artwork"
+msgstr ""
+
+msgid "Auto Bookmarks"
+msgstr ""
+
+msgid "Your progress is saved automatically"
+msgstr ""
+
+msgid "Organization"
+msgstr ""
+
+msgid "Series Collections"
+msgstr ""
+
+msgid "Browse comics organized by series"
+msgstr ""
+
+msgid "Custom Collections"
+msgstr ""
+
+msgid "Curated collections by themes and genres"
+msgstr ""
+
+msgid "Smart Tags"
+msgstr ""
+
+msgid "Filter by genres, authors, publishers, and more"
+msgstr ""
+
+msgid "Advanced Search"
+msgstr ""
+
+msgid "Find specific titles instantly"
+msgstr ""
+
+msgid "Personal Features"
+msgstr ""
+
+msgid "Reading Progress"
+msgstr ""
+
+msgid "Track which issues you've completed"
+msgstr ""
+
+msgid "Continue Reading"
+msgstr ""
+
+msgid "Reading Lists"
+msgstr ""
+
+msgid "Create and manage custom reading lists"
+msgstr ""
+
+msgid "On Deck"
+msgstr ""
+
+msgid "See your next suggested reads"
+msgstr ""
+
+msgid ""
+"Komga offers a great reading experience, but here's how to make it even "
+"better:"
+msgstr ""
+
+msgid "Choose the right reader mode"
+msgstr ""
+
+msgid "Use webtoon mode for manga, page-by-page for traditional comics"
+msgstr ""
+
+msgid "Adjust reading direction"
+msgstr ""
+
+msgid "Settings → Reader → set right-to-left for manga"
+msgstr ""
+
+msgid "Easier on your eyes during night reading sessions"
+msgstr ""
+
+msgid "Use full-screen mode"
+msgstr ""
+
+msgid "Press F11 in browser for distraction-free reading"
+msgstr ""
+
+msgid "Download for offline"
+msgstr ""
+
+msgid "Download comics to mobile apps for reading without internet"
+msgstr ""
+
+msgid "Happy reading!"
+msgstr ""
+
+msgid "Go to Komga"
+msgstr ""
+
+msgid "What is Plex?"
+msgstr ""
+
+msgid "Welcome to Our Plex Server"
+msgstr ""
+
+msgid "Great news — you now have access to our **media library** through Plex!"
+msgstr ""
+
+msgid ""
+"Plex lets people share their film and TV libraries with friends and family. "
+"If you're here, it means you've been invited to join ours — welcome!"
+msgstr ""
+
+msgid "Download Plex Clients"
+msgstr ""
+
+msgid "Plex has many clients from which you can view our media!"
+msgstr ""
+
+msgid ""
+"Plex works almost everywhere — install the app on your favourite devices:"
+msgstr ""
+
+msgid "Apple TV, Fire TV, Roku, Chromecast"
+msgstr ""
+
+msgid "⬇️ Download Plex Clients"
+msgstr ""
+
+msgid ""
+"Plex sometimes defaults to low quality or shows its own adverts first. "
+"Here's how to fix that:"
+msgstr ""
+
+msgid "Disable trailers & extras"
+msgstr ""
+
+msgid "Settings → Experience → untick"
+msgstr ""
+
+msgid "Show cinematic trailers"
+msgstr ""
+
+msgid "Original"
+msgstr ""
+
+msgid "Go to Plex"
+msgstr ""
+
+msgid "Welcome to RomM"
+msgstr ""
+
+msgid "Great news! You now have access to our game collection."
+msgstr ""
+
+msgid "Open RomM"
+msgstr ""
+
+#~ msgid "No pending 2FA authentication"
+#~ msgstr "Aucune authentification 2FA en attente"
+
+#~ msgid "Show Information"
+#~ msgstr "Montrer les informations"
+
+#~ msgid "Please log in to continue"
+#~ msgstr "Veuillez vous connecter pour continuer"
+
+#~ msgid "Overseerr/Ombi URL"
+#~ msgstr "URL Overseerr/Ombi"
+
+#~ msgid "Invalid API token or insufficient permissions."
+#~ msgstr "Jeton d'API invalide ou autorisations insuffisantes."
+
+#~ msgid "API token lacks required permissions."
+#~ msgstr "Le jeton d'API n'a pas les autorisations nécessaires."
+
+#~ msgid "URL to your Overseerr/Ombi instance"
+#~ msgstr "URL vers votre instance Overseerr/Ombi"
+
+#~ msgid "Overseerr (Info)"
+#~ msgstr "Overseerr (Info)"
+
+#~ msgid "Open your Overseerr/Jellyseerr admin panel"
+#~ msgstr "Ouvrez votre panneau d'administration Overseerr/Jellyseerr"
+
+#~ msgid "Navigate to Settings → Users"
+#~ msgstr "Naviguez vers Paramètres → Utilisateurs"
 
 #~ msgid "No one is watching"
 #~ msgstr "Personne ne regarde"

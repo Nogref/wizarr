@@ -5,6 +5,8 @@ Provides scheduled tasks for activity data maintenance, cleanup,
 and monitoring health checks.
 """
 
+from datetime import UTC, datetime, timedelta
+
 try:
     from flask import Flask
 except ImportError:  # pragma: no cover
@@ -14,6 +16,26 @@ import structlog
 from structlog import get_logger as _get_logger
 
 from app.services.activity import ActivityService
+
+ACTIVITY_JOB_IDS = (
+    "activity_cleanup",
+    "activity_stale_cleanup",
+    "activity_health_check",
+    "activity_heartbeat",
+)
+ACTIVITY_TRACKING_RECONCILE_JOB_ID = "activity_tracking_reconcile"
+
+# The scheduler keeps jobs in memory. An interval job without a first run time
+# runs one full interval after each start. Run the stale-session job soon after
+# the start: it ends sessions only and deletes no history.
+#
+# The retention cleanup ("activity_cleanup") keeps the old behavior: its first
+# run comes one full interval (24 h) after the start. It deletes the history
+# that is older than a fixed 90 days, but the history import accepts 365 days.
+# Many installs restart before 24 h and so never ran this job. An early first
+# run would delete their old history after the next restart. Decide the
+# retention policy before this job runs earlier.
+ACTIVITY_STALE_CLEANUP_FIRST_RUN_DELAY = timedelta(minutes=2)
 
 
 def cleanup_old_activity_task(app: Flask, retention_days: int = 90):
@@ -32,6 +54,8 @@ def cleanup_old_activity_task(app: Flask, retention_days: int = 90):
         with app.app_context():
             activity_service = ActivityService()
             deleted_count = activity_service.cleanup_old_activity(retention_days)
+            # Link sessions of users that were added after the session started.
+            activity_service.backfill_session_links()
 
             logger.info(
                 f"Activity cleanup completed: {deleted_count} old sessions removed"
@@ -152,6 +176,12 @@ def activity_monitoring_heartbeat_task(app: Flask):
 
     try:
         with app.app_context():
+            from app.activity.tracking import is_activity_tracking_enabled
+
+            if not is_activity_tracking_enabled():
+                logger.debug("Activity monitoring heartbeat skipped")
+                return False
+
             monitor = app.extensions.get("activity_monitor")
 
             if not monitor:
@@ -194,6 +224,9 @@ def recover_sessions_on_startup_task(app: Flask):
         with app.app_context():
             activity_service = ActivityService()
             ended_count = activity_service.recover_sessions_on_startup()
+            # Old rows can lack reference_id or user links. Set them once here,
+            # not in each request.
+            activity_service.backfill_session_links()
 
             logger.info(
                 f"Session recovery completed: {ended_count} orphaned sessions cleaned up"
@@ -240,6 +273,8 @@ def register_activity_tasks(app: Flask, scheduler):
     logger = _get_logger()
 
     try:
+        now = datetime.now(UTC)
+
         # Daily cleanup of old activity data
         scheduler.add_job(
             id="activity_cleanup",
@@ -248,6 +283,7 @@ def register_activity_tasks(app: Flask, scheduler):
             hours=get_activity_cleanup_interval(),
             replace_existing=True,
             max_instances=1,
+            coalesce=True,
         )
 
         # Regular cleanup of stale sessions
@@ -256,8 +292,10 @@ def register_activity_tasks(app: Flask, scheduler):
             func=lambda: end_stale_sessions_task(app),
             trigger="interval",
             hours=get_stale_session_cleanup_interval(),
+            next_run_time=now + ACTIVITY_STALE_CLEANUP_FIRST_RUN_DELAY,
             replace_existing=True,
             max_instances=1,
+            coalesce=True,
         )
 
         # Health monitoring
@@ -268,6 +306,7 @@ def register_activity_tasks(app: Flask, scheduler):
             minutes=get_health_check_interval(),
             replace_existing=True,
             max_instances=1,
+            coalesce=True,
         )
 
         # Heartbeat monitoring
@@ -278,9 +317,50 @@ def register_activity_tasks(app: Flask, scheduler):
             minutes=get_heartbeat_interval(),
             replace_existing=True,
             max_instances=1,
+            coalesce=True,
         )
 
         logger.info("Activity monitoring tasks registered successfully")
 
     except Exception as e:
         logger.error(f"Failed to register activity tasks: {e}", exc_info=True)
+
+
+def activity_tasks_registered(scheduler) -> bool:
+    """Return true when all activity jobs exist."""
+    return all(scheduler.get_job(job_id) is not None for job_id in ACTIVITY_JOB_IDS)
+
+
+def unregister_activity_tasks(scheduler) -> None:
+    """Remove all activity jobs from the scheduler."""
+    logger = _get_logger()
+    removed = False
+
+    for job_id in ACTIVITY_JOB_IDS:
+        if scheduler.get_job(job_id) is not None:
+            scheduler.remove_job(job_id)
+            removed = True
+
+    if removed:
+        logger.info("Activity monitoring tasks removed")
+
+
+def reconcile_activity_tracking_task(app: Flask) -> bool:
+    """Apply a tracking setting change in the scheduler process."""
+    from app.activity.tracking import reconcile_activity_tracking
+    from app.extensions import scheduler
+
+    return reconcile_activity_tracking(app, scheduler)
+
+
+def register_activity_tracking_reconcile_task(app: Flask, scheduler) -> None:
+    """Register the small job that applies tracking setting changes."""
+    scheduler.add_job(
+        id=ACTIVITY_TRACKING_RECONCILE_JOB_ID,
+        func=lambda: reconcile_activity_tracking_task(app),
+        trigger="interval",
+        seconds=15,
+        replace_existing=True,
+        max_instances=1,
+        coalesce=True,
+    )

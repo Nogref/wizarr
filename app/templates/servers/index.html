@@ -1,4 +1,4 @@
-{% extends 'base.html' %}
+{% extends "base.html" %}
 {% block content %}
   <section class="p-8">
     <h1 class="text-2xl mb-4">{{ _("Media Servers") }}</h1>
@@ -27,7 +27,8 @@
               <form action="{{ url_for('media_servers.delete_server', server_id=s.id) }}"
                     method="post"
                     style="display:inline"
-                    onsubmit="return confirm('{{ _("Delete this server?") }}');">
+                    onsubmit="return confirm('{{ _('Delete this server?') }}');">
+                <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
                 <button type="submit" class="text-red-600">{{ _("Delete") }}</button>
               </form>
             </td>

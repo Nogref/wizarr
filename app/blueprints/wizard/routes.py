@@ -1,4 +1,5 @@
 from pathlib import Path
+from uuid import uuid4
 
 import frontmatter
 import markdown
@@ -29,6 +30,7 @@ from app.models import (
 )
 from app.services.invite_code_manager import InviteCodeManager
 from app.services.ombi_client import run_all_importers
+from app.services.wizard_access import public_wizard_guides, wizard_acl_enabled
 
 wizard_bp = Blueprint("wizard", __name__, url_prefix="/wizard")
 BASE_DIR = Path(__file__).resolve().parent.parent.parent.parent / "wizard_steps"
@@ -42,14 +44,12 @@ def restrict_wizard():
     Also validates invite codes on each request to prevent session expiration issues.
     Requirement 13.2: Session expiration checks with user-friendly error messages.
     """
-    # Determine if the Wizard ACL is enabled (default: True)
-    acl_row = Settings.query.filter_by(key="wizard_acl_enabled").first()
-    acl_enabled = True  # default behaviour – restrict access
-    if acl_row and acl_row.value is not None:
-        acl_enabled = str(acl_row.value).lower() != "false"
+    # The help page has no protected content, so everyone can open it.
+    if request.endpoint == "wizard.no_access":
+        return None
 
     # Skip further checks if the ACL feature is disabled
-    if not acl_enabled:
+    if not wizard_acl_enabled():
         return None  # Allow everyone
 
     # Enforce ACL: allow only authenticated users or invited sessions
@@ -71,15 +71,22 @@ def restrict_wizard():
                 InviteCodeManager.clear_invite_data()
                 return redirect(url_for("public.root"))
 
-    if not session.get("wizard_access"):
-        # Check if this is coming from an invitation process
-        # Allow access if they have recently used an invitation
-        if session.get("invitation_in_progress") or (
-            request.referrer and "/j/" in request.referrer
-        ):
+    # Set by the server after a successful signup.
+    if session.get("wizard_access"):
+        return None
+
+    # The invitation page (/j/<code>) stores the code in the session. Only a
+    # code that is still valid gives access; request headers such as Referer
+    # do not.
+    invite_code = InviteCodeManager.get_invite_code()
+    if invite_code:
+        is_valid, _invitation = InviteCodeManager.validate_invite_code(invite_code)
+        if is_valid:
             return None
-        return redirect("/")
-    return None
+        InviteCodeManager.clear_invite_data()
+
+    # Show the help page, not the admin login (#997).
+    return redirect(url_for("wizard.no_access"))
 
 
 # ─── helpers ────────────────────────────────────────────────────
@@ -284,42 +291,42 @@ def _render(post, ctx: dict, server_type: str | None = None) -> str:
     Handles rendering errors gracefully by logging and returning error message.
     Requirement 13.6: Graceful degradation for missing/broken steps.
     """
+    from app.services.wizard_templates import render_wizard_template, wizard_context
     from app.services.wizard_widgets import (
+        WIDGET_PATTERN,
         process_card_delimiters,
         process_widget_placeholders,
     )
 
     try:
-        # Jinja templates inside the markdown files expect a top-level
-        # `settings` variable. Build a context copy that exposes the current
-        # config dictionary via this key while still passing through all
-        # existing entries and utilities (e.g. the _() gettext function).
-        render_ctx = ctx.copy()
-        render_ctx["settings"] = ctx
-
-        # Add server_type to context if provided and not None
+        render_ctx = wizard_context(ctx)
         if server_type is not None:
             render_ctx["server_type"] = server_type
 
-        # FIRST: Process card delimiters (|||) BEFORE widget placeholders
-        content_with_cards = process_card_delimiters(post.content)
+        # Keep widget calls out of Jinja. Insert their output after rendering.
+        widget_calls = {}
+        token_prefix = uuid4().hex
 
-        # SECOND: Process widget placeholders BEFORE Jinja rendering
-        # This prevents Jinja from trying to parse {{ widget:... }} syntax
-        content_with_widgets = content_with_cards
-        if server_type:
-            content_with_widgets = process_widget_placeholders(
-                content_with_cards, server_type, context=render_ctx
+        def save_widget(match):
+            token = f"WIZARR{token_prefix}WIDGET{len(widget_calls)}END"
+            widget_calls[token] = match.group(0)
+            return token
+
+        source = WIDGET_PATTERN.sub(save_widget, post.content)
+        rendered_content = render_wizard_template(source, render_ctx)
+        for token, widget_source in widget_calls.items():
+            widget_html = (
+                process_widget_placeholders(
+                    widget_source, server_type, context=render_ctx
+                )
+                if server_type and token in rendered_content
+                else ""
             )
+            rendered_content = rendered_content.replace(token, widget_html)
 
-        # THEN: Render Jinja templates in the processed content
-        env = current_app.jinja_env.overlay(autoescape=False)
-        template = env.from_string(content_with_widgets)
-        rendered_content = template.render(**render_ctx)
-
-        # Use simple markdown configuration - HTML should pass through by default
         return markdown.markdown(
-            rendered_content, extensions=["fenced_code", "tables", "attr_list"]
+            process_card_delimiters(rendered_content),
+            extensions=["fenced_code", "tables", "attr_list"],
         )
     except Exception as e:
         current_app.logger.error(
@@ -434,16 +441,6 @@ def _serve_wizard(
         return resp
 
     return response
-
-
-def _serve(server: str, idx: int):
-    """Legacy serve function - maintained for backward compatibility.
-
-    This function now delegates to _serve_wizard() with default post_invite phase.
-    """
-    cfg = _settings()
-    steps, _ = _gather_steps_with_phases(server, cfg, include_post=True)
-    return _serve_wizard(server, idx, steps, phase="post", current_step_phase="post")
 
 
 def _get_server_type_from_invitation(invitation: Invitation) -> str | None:
@@ -700,9 +697,8 @@ def post_wizard(idx: int = 0):
     # Check authentication (user must have accepted invitation)
     # Allow access if user is authenticated OR has wizard_access session
     if not current_user.is_authenticated and not session.get("wizard_access"):
-        flash(_("Please log in to continue"), "warning")
         current_app.logger.warning("Post-wizard accessed without authentication")
-        return redirect(url_for("auth.login"))
+        return redirect(url_for("wizard.no_access"))
 
     # Determine server type from invitation or first configured server
     server_type = None
@@ -886,9 +882,12 @@ def start():
 
     - Authenticated users → /post-wizard (they've already accepted an invitation)
     - Users with invite code → /pre-wizard (they're in the invitation flow)
-    - Others → home page (no context available)
+    - Others → a help page. If the wizard is public, the page links to the
+      wizard steps. It does not send users to the admin login (#997).
     """
-    run_all_importers()
+    # Right after a signup, the legacy Ombi user importer adds the new account.
+    if session.get("wizard_access"):
+        run_all_importers()
 
     # Priority 1: Check if user is authenticated or has wizard_access session
     # These users should see post-wizard steps
@@ -905,11 +904,22 @@ def start():
         is_valid, invitation = InviteCodeManager.validate_invite_code(invite_code)
         if is_valid and invitation:
             return redirect(url_for("wizard.pre_wizard"))
-        # Invalid invite code - clear it and fall through to home redirect
+        # Invalid invite code - clear it and fall through to the help page
         InviteCodeManager.clear_invite_data()
 
-    # Priority 3: No context available - redirect to home page
-    return redirect(url_for("public.root"))
+    # Priority 3: No context available - show the help page
+    return redirect(url_for("wizard.no_access"))
+
+
+@wizard_bp.route("/help")
+def no_access():
+    """Help page for visitors who cannot open the wizard steps (#997).
+
+    It tells invited users to open the link from their invitation. If the
+    wizard is public ("Protect Wizard Access" is off), it links to the wizard
+    steps of each server type. This page never redirects.
+    """
+    return render_template("wizard/no_access.html", guides=public_wizard_guides())
 
 
 @wizard_bp.route("/<server>/<int:idx>")

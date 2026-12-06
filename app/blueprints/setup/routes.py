@@ -3,15 +3,9 @@ from flask import Blueprint, flash, redirect, render_template, session, url_for
 from flask_babel import _
 from flask_login import login_user
 
-from ...extensions import db
+from ...extensions import db, limiter
 from ...forms.setup import AdminAccountForm
 from ...models import AdminAccount, MediaServer, Settings
-from ...services.servers import (
-    check_audiobookshelf,
-    check_emby,
-    check_jellyfin,
-    check_plex,
-)
 
 setup_bp = Blueprint("setup", __name__, url_prefix="/setup")
 
@@ -26,7 +20,6 @@ def _ensure_keys_exist():
     default_keys = [
         "server_type",
         "admin_username",
-        "admin_password",
         "server_verified",
         "server_url",
         "api_key",
@@ -47,12 +40,27 @@ def _ensure_keys_exist():
 
 
 @setup_bp.route("/", methods=["GET", "POST"])
+@limiter.limit("10 per minute", methods=["POST"])
 def onboarding():
     _ensure_keys_exist()
     s = _settings_as_dict()
 
     # ── Step 1: create admin account ───────────────────────────
     if not AdminAccount.query.first():
+        if s["admin_username"].value:
+            # Onboarding finished before, and the admin accounts were removed
+            # later. Only someone with access to the server may add one.
+            return (
+                render_template(
+                    "login.html",
+                    error=_(
+                        "This Wizarr instance has no admin account. On the server, "
+                        "run the recovery tool and choose option 4 to create one."
+                    ),
+                    has_passkeys=False,
+                ),
+                403,
+            )
         form = AdminAccountForm()
         if form.validate_on_submit():
             # Store credentials in new AdminAccount model
@@ -62,11 +70,9 @@ def onboarding():
                 account.set_password(form.password.data)
             db.session.add(account)
 
-            # Also persist username/password to Settings for backward
-            # compatibility – this will be removed in a future release once
-            # the entire codebase migrates.
+            # The onboarding check reads this setting. Only AdminAccount keeps
+            # the password.
             s["admin_username"].value = form.username.data
-            s["admin_password"].value = account.password_hash
 
             db.session.commit()
 
@@ -83,18 +89,3 @@ def onboarding():
         return redirect(url_for("settings.page"))
     # Setup complete, go to admin
     return redirect(url_for("admin.dashboard"))
-
-
-def _probe_server(form):
-    if form.server_type.data == "plex":
-        ok = check_plex(form.server_url.data, form.api_key.data)
-    elif form.server_type.data == "emby":
-        ok = check_emby(form.server_url.data, form.api_key.data)
-    elif form.server_type.data == "audiobookshelf":
-        ok = check_audiobookshelf(form.server_url.data, form.api_key.data)
-    else:
-        ok = check_jellyfin(form.server_url.data, form.api_key.data)
-
-    if not ok:
-        flash("Couldn't reach your server – double-check the URL/token.", "danger")
-    return ok
