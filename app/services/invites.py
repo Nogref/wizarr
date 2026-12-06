@@ -66,6 +66,32 @@ def _get_form_list(form: Any, key: str) -> list[str]:
     return []
 
 
+def _linked_jellyfin_user(raw_id: Any, servers: list[MediaServer]) -> User | None:
+    """Check the "existing Jellyfin account" choice of a new invite.
+
+    The account must be on a selected Jellyfin server, the invite must not
+    include Plex (the person already has Plex), and no other unused invite
+    may hand over the same account.
+    """
+    if not raw_id or not str(raw_id).isdigit():
+        return None
+    linked = db.session.get(User, int(raw_id))
+    if linked is None:
+        raise ValueError("The selected Jellyfin account no longer exists.")
+    if linked.server_id not in {s.id for s in servers if s.server_type == "jellyfin"}:
+        raise ValueError(
+            "The existing Jellyfin account must be on a Jellyfin server "
+            "selected for this invite."
+        )
+    if any(s.server_type == "plex" for s in servers):
+        raise ValueError(
+            "An invite for an existing Jellyfin account cannot include Plex."
+        )
+    if Invitation.query.filter_by(link_user_id=linked.id, used=False).first():
+        raise ValueError("An unused invite for this Jellyfin account exists already.")
+    return linked
+
+
 def create_invite(form: Any) -> Invitation:
     """Takes a WTForms or dict-like `form` with the same keys as your old version."""
     # generate or validate provided code
@@ -130,6 +156,8 @@ def create_invite(form: Any) -> Invitation:
             "Select at least one library, or leave the library selector "
             "untouched to grant access to all enabled libraries."
         )
+
+    link_user = _linked_jellyfin_user(form.get("link_user_id"), servers)
 
     # Only a Plex share can carry these filters.
     restrictions = (
@@ -209,6 +237,13 @@ def create_invite(form: Any) -> Invitation:
 
     # Wire up LDAP user creation flag
     invite.create_ldap_user = bool(form.get("create_ldap_user"))
+
+    # Authentik: create the login, and optionally hand over an existing
+    # Jellyfin account (one person, so the invite becomes single-use)
+    invite.create_authentik_user = bool(form.get("create_authentik_user"))
+    if link_user is not None:
+        invite.link_user_id = link_user.id
+        invite.unlimited = False
 
     db.session.commit()
     return invite

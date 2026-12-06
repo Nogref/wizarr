@@ -153,6 +153,16 @@ class Invitation(db.Model):
     # LDAP integration (2025-12)
     create_ldap_user = db.Column(db.Boolean, default=False, nullable=True)
 
+    # Authentik integration: create the invitee's login in Authentik
+    create_authentik_user = db.Column(db.Boolean, default=False, nullable=True)
+    # An existing Jellyfin account (a User row) that this invite hands over.
+    # On signup Wizarr renames that account to the chosen username instead of
+    # making a new one, so the watch history stays.
+    link_user_id = db.Column(
+        db.Integer, db.ForeignKey("user.id", ondelete="SET NULL"), nullable=True
+    )
+    link_user = db.relationship("User", foreign_keys=[link_user_id])
+
     def __init__(self, **kwargs):
         super().__init__(**kwargs)
 
@@ -196,6 +206,9 @@ class User(db.Model, UserMixin):
 
     # LDAP integration (2025-12)
     is_ldap_user = db.Column(db.Boolean, default=False, nullable=False)
+
+    # Authentik integration: the pk of the Authentik user Wizarr created
+    authentik_user_pk = db.Column(db.Integer, nullable=True)
 
     # Standardized metadata columns
     is_admin = db.Column(db.Boolean, nullable=True, default=False)
@@ -1148,6 +1161,55 @@ class ActivitySnapshot(db.Model):
             "position_minutes": self.position_minutes,
             "created_at": self.created_at.isoformat() if self.created_at else None,
         }
+
+
+# ────────────────────────────────────────────────────────────────────────────
+# Authentik Integration
+# ────────────────────────────────────────────────────────────────────────────
+
+DEFAULT_JELLYFIN_LDAP_PROVIDER = (
+    "Jellyfin.Plugin.LDAP_Auth.LdapAuthenticationProviderPlugin"
+)
+
+
+class AuthentikConfiguration(db.Model):
+    """Authentik API settings for creating invitees' logins."""
+
+    __tablename__ = "authentik_configuration"
+
+    id = db.Column(db.Integer, primary_key=True)
+    enabled = db.Column(db.Boolean, default=False, nullable=False)
+    url = db.Column(db.String, nullable=False)
+    api_token_encrypted = db.Column(db.String, nullable=True)
+    verify_cert = db.Column(db.Boolean, default=True, nullable=False)
+
+    # How new users are made: "external" or "internal", and their path
+    user_type = db.Column(db.String, nullable=False, default="external")
+    user_path = db.Column(db.String, nullable=False, default="users/wizarr")
+    # pks (UUID strings) of the groups every new user joins
+    group_pks = db.Column(db.JSON, nullable=True)
+
+    # Switch Wizarr's Jellyfin accounts to the Jellyfin LDAP plugin's login
+    jellyfin_ldap_login = db.Column(db.Boolean, default=True, nullable=False)
+    jellyfin_auth_provider = db.Column(
+        db.String, nullable=False, default=DEFAULT_JELLYFIN_LDAP_PROVIDER
+    )
+
+    created_at = db.Column(
+        db.DateTime, default=lambda: datetime.now(UTC), nullable=False
+    )
+    updated_at = db.Column(
+        db.DateTime,
+        default=lambda: datetime.now(UTC),
+        onupdate=lambda: datetime.now(UTC),
+        nullable=False,
+    )
+
+    @classmethod
+    def active(cls) -> "AuthentikConfiguration | None":
+        """The configuration if Authentik is turned on, else None."""
+        config = cls.query.first()
+        return config if config and config.enabled else None
 
 
 # ────────────────────────────────────────────────────────────────────────────

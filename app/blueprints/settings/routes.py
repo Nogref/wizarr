@@ -1,6 +1,7 @@
 # app/blueprints/settings/routes.py
 import base64
 import logging
+from typing import Any, cast
 
 from flask import (
     Blueprint,
@@ -585,4 +586,204 @@ def sync_all_ldap_users():
         imported_count=imported_count,
         skipped_count=skipped_count,
         errors=errors,
+    )
+
+
+# ────────────────────────────────────────────────────────────────────────────
+# Authentik Settings Routes
+# ────────────────────────────────────────────────────────────────────────────
+
+
+def _authentik_page(
+    form, config, *, groups_error: str | None = None, bulk=None, notice=None
+):
+    """Render the Authentik page with its group choices and member lists."""
+    from app.forms.authentik import LinkedInvitesForm
+    from app.services.authentik.linking import (
+        linkable_jellyfin_accounts,
+        pending_linked_invites,
+    )
+
+    jellyfin_servers = (
+        MediaServer.query.filter_by(server_type="jellyfin")
+        .order_by(MediaServer.name)
+        .all()
+    )
+    bulk_form = LinkedInvitesForm(formdata=None)
+    bulk_form.server_id.choices = [(s.id, s.name) for s in jellyfin_servers]
+    linkable = linkable_jellyfin_accounts() if config and config.enabled else []
+    return render_template(
+        "settings/authentik.html",
+        form=form,
+        config=config,
+        groups_error=groups_error,
+        bulk_form=bulk_form,
+        linkable=linkable,
+        pending=pending_linked_invites(),
+        bulk=bulk,
+        notice=notice,
+        invite_base=request.host_url.rstrip("/"),
+    )
+
+
+def _load_authentik_groups(form, config) -> str | None:
+    """Fill the group choices from Authentik. Returns an error, or None."""
+    from app.services.authentik.client import AuthentikClient, AuthentikError
+
+    saved = [str(pk) for pk in (config.group_pks or [])] if config else []
+    form.group_pks.choices = [(pk, pk) for pk in saved]
+    if not config or not config.api_token_encrypted:
+        return None
+    try:
+        groups = AuthentikClient.from_config(config).list_groups()
+    except AuthentikError as exc:
+        return str(exc)
+    form.group_pks.choices = [(g["pk"], g["name"]) for g in groups]
+    # Keep saved groups that Authentik no longer lists visible, so a save
+    # does not drop them silently.
+    known = {g["pk"] for g in groups}
+    form.group_pks.choices += [
+        (pk, f"{pk} (not found)") for pk in saved if pk not in known
+    ]
+    return None
+
+
+@settings_bp.route("/authentik", methods=["GET", "POST"])
+@login_required
+def authentik_settings():
+    """Authentik configuration page."""
+    from app.forms.authentik import AuthentikSettingsForm
+    from app.models import AuthentikConfiguration
+    from app.services.ldap.encryption import encrypt_credential
+
+    config = AuthentikConfiguration.query.first()
+    form = AuthentikSettingsForm()
+    groups_error = _load_authentik_groups(form, config)
+
+    if form.validate_on_submit():
+        if not form.api_token.data and not (config and config.api_token_encrypted):
+            form.api_token.errors = cast(Any, [_("Enter the API token.")])
+            return _authentik_page(form, config, groups_error=groups_error)
+        if not config:
+            config = AuthentikConfiguration(url=form.url.data)
+            db.session.add(config)
+
+        config.enabled = form.enabled.data
+        config.url = form.url.data.rstrip("/")
+        config.verify_cert = form.verify_cert.data
+        if form.api_token.data:
+            config.api_token_encrypted = encrypt_credential(form.api_token.data)
+        config.user_type = form.user_type.data
+        config.user_path = form.user_path.data
+        config.group_pks = list(form.group_pks.data or [])
+        config.jellyfin_ldap_login = form.jellyfin_ldap_login.data
+        config.jellyfin_auth_provider = form.jellyfin_auth_provider.data
+        db.session.commit()
+        groups_error = _load_authentik_groups(form, config)
+        return _authentik_page(
+            form,
+            config,
+            groups_error=groups_error,
+            notice=("success", _("Authentik settings saved")),
+        )
+
+    if config and request.method == "GET":
+        form.enabled.data = config.enabled
+        form.url.data = config.url
+        form.verify_cert.data = config.verify_cert
+        form.user_type.data = config.user_type
+        form.user_path.data = config.user_path
+        form.group_pks.data = [str(pk) for pk in (config.group_pks or [])]
+        form.jellyfin_ldap_login.data = config.jellyfin_ldap_login
+        form.jellyfin_auth_provider.data = config.jellyfin_auth_provider
+
+    return _authentik_page(form, config, groups_error=groups_error)
+
+
+@settings_bp.route("/authentik/test", methods=["POST"])
+@login_required
+def test_authentik_connection():
+    """Check the Authentik URL and token in the form (HTMX endpoint)."""
+    from app.models import AuthentikConfiguration
+    from app.services.authentik.client import AuthentikClient
+    from app.services.ldap.encryption import decrypt_credential
+
+    url = (request.form.get("url") or "").strip()
+    token = request.form.get("api_token") or ""
+    if not token:
+        existing = AuthentikConfiguration.query.first()
+        if existing and existing.api_token_encrypted:
+            token = decrypt_credential(existing.api_token_encrypted)
+    if not url or not token:
+        return render_template(
+            "_partials/ldap_alert.html",
+            level="error",
+            message=_("Enter the Authentik URL and an API token."),
+        )
+    if problem := outbound.url_error(url):
+        return render_template(
+            "_partials/ldap_alert.html", level="error", message=problem
+        )
+
+    client = AuthentikClient(
+        url, token, verify_cert=bool(request.form.get("verify_cert"))
+    )
+    ok, message = client.check_connection()
+    return render_template(
+        "_partials/ldap_alert.html", level="success" if ok else "error", message=message
+    )
+
+
+@settings_bp.route("/authentik/linked-invites", methods=["POST"])
+@login_required
+def create_linked_invites():
+    """Make one invite per existing Jellyfin account of a server."""
+    from app.forms.authentik import AuthentikSettingsForm
+    from app.models import AuthentikConfiguration
+    from app.services.authentik.linking import create_linked_invites as make_invites
+
+    config = AuthentikConfiguration.active()
+    form = AuthentikSettingsForm(formdata=None, obj=config)
+    if config:
+        form.group_pks.data = [str(pk) for pk in (config.group_pks or [])]
+    groups_error = _load_authentik_groups(form, config)
+    if not config:
+        return _authentik_page(
+            form,
+            config,
+            groups_error=groups_error,
+            notice=("error", _("Turn on Authentik first.")),
+        )
+
+    server = db.session.get(MediaServer, request.form.get("server_id", type=int))
+    if not server or server.server_type != "jellyfin":
+        return _authentik_page(
+            form,
+            config,
+            groups_error=groups_error,
+            notice=("error", _("Choose a Jellyfin server.")),
+        )
+
+    expires = request.form.get("expires", "month")
+    if expires not in ("week", "month", "never"):
+        expires = "month"
+    try:
+        made = make_invites(server, expires)
+    except ValueError as exc:
+        db.session.rollback()
+        return _authentik_page(
+            form, config, groups_error=groups_error, notice=("error", str(exc))
+        )
+
+    logging.info("Created %d linked invites for server %s", len(made), server.name)
+    notice = (
+        None
+        if made
+        else (
+            "info",
+            _("Every account on this server already has a login or an invite."),
+        )
+    )
+    return _authentik_page(
+        form, config, groups_error=groups_error, bulk=made, notice=notice
     )

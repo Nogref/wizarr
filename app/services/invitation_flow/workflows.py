@@ -364,6 +364,50 @@ class FormBasedWorkflow(InvitationWorkflow):
                     ),
                 )
 
+        # Create the Authentik login if configured
+        from app.services.authentik.signup import InvitationAuthentikHandler
+
+        authentik_handler = InvitationAuthentikHandler(invitation)
+
+        if authentik_handler.should_create_user():
+            username = form_data.get("username", "")
+            email = form_data.get("email", "")
+            if not email:
+                form.email.errors.append(_("An email address is required."))
+            elif authentik_handler.username_taken(username):
+                form.username.errors.append(
+                    _("This username is already taken. Choose another username.")
+                )
+            if form.email.errors or form.username.errors:
+                ldap_handler.remove_created_user()
+                return self._create_auth_error_result(
+                    invitation,
+                    servers,
+                    _("Please correct the highlighted fields."),
+                    form=form,
+                )
+
+            ak_success, ak_result = authentik_handler.create_user(
+                username=username,
+                email=email,
+                password=form_data.get("password", ""),
+            )
+            if not ak_success:
+                self.logger.error(
+                    "Authentik user creation failed for invitation %s: %s",
+                    invitation.code,
+                    ak_result,
+                )
+                ldap_handler.remove_created_user()
+                return self._create_auth_error_result(
+                    invitation,
+                    servers,
+                    _(
+                        "Your account could not be created. "
+                        "Contact the server administrator."
+                    ),
+                )
+
         # Process servers
         successful, failed = self._process_servers(servers, form_data, invitation.code)
 
@@ -371,6 +415,9 @@ class FormBasedWorkflow(InvitationWorkflow):
         # so that a retry can use the same username.
         if not successful:
             ldap_handler.remove_created_user()
+            authentik_handler.remove_created_user()
+        else:
+            authentik_handler.finish(form_data.get("username", ""))
 
         # Mark newly created users as LDAP users if LDAP user was created
         if successful and ldap_handler.should_create_ldap_user():

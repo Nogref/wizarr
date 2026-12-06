@@ -174,6 +174,16 @@ def invite():
     ldap_config = LDAPConfiguration.query.first()
     ldap_enabled = ldap_config and ldap_config.enabled
 
+    # Authentik: the option and the Jellyfin accounts an invite can hand over
+    from app.models import AuthentikConfiguration
+    from app.services.authentik.linking import linkable_jellyfin_accounts
+
+    authentik_enabled = AuthentikConfiguration.active() is not None
+    authentik_ctx = {
+        "authentik_enabled": authentik_enabled,
+        "linkable_accounts": linkable_jellyfin_accounts() if authentik_enabled else [],
+    }
+
     if request.method == "POST":
         from app.models import WizardBundle
 
@@ -194,6 +204,7 @@ def invite():
                 chosen_server_id=target_server.id if target_server else None,
                 bundles=bundles,
                 ldap_enabled=ldap_enabled,
+                **authentik_ctx,
             ), 400
 
         current_url = request.headers.get("HX-Current-URL")
@@ -213,6 +224,7 @@ def invite():
             chosen_server_id=target_server.id if target_server else None,
             bundles=bundles,
             ldap_enabled=ldap_enabled,
+            **authentik_ctx,
         )
 
     # GET → initial render
@@ -228,6 +240,7 @@ def invite():
         chosen_server_id=target_server.id if target_server else None,
         bundles=bundles,
         ldap_enabled=ldap_enabled,
+        **authentik_ctx,
     )
 
 

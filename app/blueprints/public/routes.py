@@ -599,6 +599,54 @@ def _create_remaining_accounts(
             )
         plex_join.set_flag("ldap_user_created", True)
 
+    # Create the Authentik login if configured. A retry after a failed server
+    # keeps the Authentik user of the first attempt.
+    from app.services.authentik.signup import InvitationAuthentikHandler
+
+    authentik_handler = InvitationAuthentikHandler(invitation)
+    if authentik_handler.should_create_user():
+        if plex_join.stored("authentik_user_pk"):
+            authentik_handler.created_pk = int(plex_join.stored("authentik_user_pk"))
+        else:
+            if not email or authentik_handler.username_taken(username):
+                structlog.get_logger().warning(
+                    "Invite password step: Authentik username taken or no email",
+                    code=code,
+                    username=username,
+                )
+                return render_template(
+                    "choose-password.html",
+                    code=code,
+                    error=_(
+                        "Your Plex username is already used by another account on "
+                        "this server. Ask the server admin for help."
+                    )
+                    if email
+                    else _(
+                        "Your Plex account has no email address. Ask the server "
+                        "admin for help."
+                    ),
+                )
+            ak_success, ak_result = authentik_handler.create_user(
+                username=username, email=email, password=pw
+            )
+            if not ak_success:
+                structlog.get_logger().error(
+                    "Invite password step: Authentik user not created",
+                    code=code,
+                    username=username,
+                    error=ak_result,
+                )
+                return render_template(
+                    "choose-password.html",
+                    code=code,
+                    error=_(
+                        "Your account could not be created. Contact the server "
+                        "administrator."
+                    ),
+                )
+            plex_join.set_flag("authentik_user_pk", authentik_handler.created_pk)
+
     # Provision accounts on remaining servers
     from app.services.expiry import calculate_user_expiry
     from app.services.invites import mark_server_used
@@ -664,6 +712,8 @@ def _create_remaining_accounts(
         # attempt made, so that a retry makes it again with the new password.
         if not created and ldap_handler.remove_created_user():
             plex_join.set_flag("ldap_user_created", False)
+        if not created and authentik_handler.remove_created_user():
+            plex_join.set_flag("authentik_user_pk", None)
         # Keep the Plex step, so that the invitee can try again.
         return render_template(
             "choose-password.html",
@@ -673,6 +723,8 @@ def _create_remaining_accounts(
                 servers=", ".join(failed),
             ),
         )
+
+    authentik_handler.finish(username)
 
     # The Plex step allows one password step only
     plex_join.forget()

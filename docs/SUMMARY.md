@@ -10,6 +10,7 @@
 ## Using Wizarr
 
 * [Single-Sign-On (SSO)](using-wizarr/single-sign-on-sso.md)
+* [Authentik](using-wizarr/authentik.md)
 * [Discord Integration](using-wizarr/discord-integration.md)
 * [Customise The Wizard](using-wizarr/customise-steps.md)
 * [Password and Passkey Recovery](using-wizarr/password-passkey-recovery.md)

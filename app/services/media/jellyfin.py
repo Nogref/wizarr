@@ -45,6 +45,16 @@ def login_screen_policy(server: MediaServer | None) -> dict[str, bool]:
     return {"IsHidden": bool(server.hide_users_from_login)}
 
 
+def linked_account(inv: Invitation | None, server_id: int | None) -> User | None:
+    """The existing account on this server that the invite hands over, if any."""
+    if inv is None or not inv.link_user_id or server_id is None:
+        return None
+    linked = db.session.get(User, inv.link_user_id)
+    if linked is None or linked.server_id != server_id:
+        return None
+    return linked
+
+
 @register_media_client("jellyfin")
 class JellyfinClient(RestApiMixin):
     """Wrapper around the Jellyfin REST API using credentials from Settings."""
@@ -605,16 +615,23 @@ class JellyfinClient(RestApiMixin):
             return False, msg
 
         server_id = getattr(self, "server_id", None)
-        existing = User.query.filter(
+        inv = Invitation.query.filter_by(code=code).first()
+        linked = linked_account(inv, server_id)
+        existing_query = User.query.filter(
             or_(User.username == username, User.email == email),
             User.server_id == server_id,
-        ).first()
-        if existing:
+        )
+        if linked is not None:
+            # The linked account may already carry the chosen name.
+            existing_query = existing_query.filter(User.id != linked.id)
+        if existing_query.first():
             return False, "User or e-mail already exists."
+
+        if linked is not None:
+            return self._join_linked_account(linked, inv, username, email, password)
 
         try:
             user_id = self.create_user(username, password)
-            inv = Invitation.query.filter_by(code=code).first()
 
             if inv and inv.libraries:
                 sections = [
@@ -694,6 +711,71 @@ class JellyfinClient(RestApiMixin):
 
         except Exception:
             logging.error("Jellyfin join error", exc_info=True)
+            db.session.rollback()
+            return False, "An unexpected error occurred."
+
+    def rename_user(self, user_id: str, new_name: str) -> None:
+        """Rename a Jellyfin account. Its ID, and so its history, stay."""
+        dto = self.get(f"/Users/{user_id}").json()
+        if dto.get("Name") == new_name:
+            return
+        dto["Name"] = new_name
+        self.post(f"/Users/{user_id}", json=dto)
+
+    def _join_linked_account(
+        self,
+        linked: User,
+        inv: Invitation,
+        username: str,
+        email: str,
+        password: str,
+    ) -> tuple[bool, str]:
+        """Hand an existing Jellyfin account to the invitee.
+
+        The account is renamed to the chosen username and gets the chosen
+        password (Jellyfin's own login still works if LDAP is down). Its watch
+        history, settings and library access stay; the invite's libraries
+        replace the access only when the invite names specific libraries.
+        """
+        server_id = getattr(self, "server_id", None)
+        try:
+            self.rename_user(linked.token, username)
+        except Exception as exc:
+            status = getattr(getattr(exc, "response", None), "status_code", None)
+            logging.error("Jellyfin: renaming linked account failed", exc_info=True)
+            if status == 404:
+                return False, "The Jellyfin account for this invite no longer exists."
+            return False, "Your existing Jellyfin account could not be renamed."
+
+        try:
+            sections = [
+                lib.external_id for lib in inv.libraries if lib.server_id == server_id
+            ]
+            if sections:
+                self._set_specific_folders(linked.token, sections)
+            if not self.reset_password(linked.token, password):
+                logging.warning(
+                    "JELLYFIN: could not set the password of linked account %s",
+                    username,
+                )
+
+            from app.services.expiry import calculate_user_expiry
+
+            previous_name = linked.username
+            linked.username = username
+            linked.email = email
+            linked.code = inv.code
+            linked.expires = calculate_user_expiry(inv, server_id)
+            db.session.commit()
+            logging.info(
+                "JELLYFIN: linked account %s renamed to %s for invite %s",
+                previous_name,
+                username,
+                inv.code,
+            )
+            return True, ""
+        except Exception:
+            logging.error("Jellyfin linked join error", exc_info=True)
             db.session.rollback()
             return False, "An unexpected error occurred."
 

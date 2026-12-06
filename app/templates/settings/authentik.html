@@ -1,0 +1,229 @@
+{% set input_class = "bg-gray-50 border border-gray-300 text-gray-900 text-sm rounded-lg focus:ring-primary focus:border-primary block w-full p-2.5 dark:bg-gray-700 dark:border-gray-600 dark:placeholder-gray-400 dark:text-white" %}
+{% set label_class = "block mb-2 text-sm font-medium text-gray-900 dark:text-white" %}
+{% set switch_class = "relative w-11 h-6 bg-gray-200 peer-focus:outline-none peer-focus:ring-4 peer-focus:ring-primary/20 dark:peer-focus:ring-primary/30 rounded-full peer dark:bg-gray-600 peer-checked:after:translate-x-full rtl:peer-checked:after:-translate-x-full peer-checked:after:border-white after:content-[''] after:absolute after:top-[2px] after:start-[2px] after:bg-white after:border-gray-300 after:border after:rounded-full after:h-5 after:w-5 after:transition-all dark:border-gray-600 peer-checked:bg-primary dark:peer-checked:bg-primary" %}
+{% macro errors(field) -%}
+  {% for err in field.errors %}<p class="text-red-500 text-sm mt-1">{{ err }}</p>{% endfor %}
+{%- endmacro %}
+{% macro switch_row(field, title, help) -%}
+  <div class="bg-gray-50 dark:bg-gray-700/50 rounded-lg p-4">
+    <div class="flex items-center justify-between gap-4">
+      <div>
+        <label for="{{ field.id }}"
+               class="text-sm font-medium text-gray-900 dark:text-white">{{ title }}</label>
+        <p class="text-xs text-gray-600 dark:text-gray-400 mt-1">{{ help }}</p>
+      </div>
+      <label class="inline-flex items-center cursor-pointer shrink-0">
+        {{ field(class="sr-only peer") }}
+        <div class="{{ switch_class }}"></div>
+      </label>
+    </div>
+  </div>
+{%- endmacro %}
+<section class="animate__animated animate__fadeIn">
+  <div class="p-6 space-y-8">
+    <div class="border-b border-gray-200 dark:border-gray-700 pb-6">
+      <h1 class="text-2xl font-bold text-gray-900 dark:text-white">{{ _("Authentik") }}</h1>
+      <p class="mt-2 text-sm text-gray-600 dark:text-gray-400">
+        {{ _("Create each invitee's login in Authentik. Jellyfin then signs them in through the Jellyfin LDAP plugin and Authentik's LDAP outpost.") }}
+      </p>
+    </div>
+    {% if notice %}
+      {% with level=notice[0], message=notice[1] %}
+        {% include "_partials/ldap_alert.html" %}
+      {% endwith %}
+    {% endif %}
+    <div class="bg-white dark:bg-gray-800 rounded-lg shadow-sm border border-gray-200 dark:border-gray-700">
+      <div class="p-6">
+        <form method="post"
+              hx-post="{{ url_for('settings.authentik_settings') }}"
+              hx-target="#tab-body"
+              hx-swap="innerHTML"
+              class="space-y-6">
+          {{ form.hidden_tag() }}
+          {{ switch_row(form.enabled, _("Enable Authentik"), _("New invites can create an Authentik login")) }}
+          {# ───── Connection ───── #}
+          <div class="space-y-4">
+            <div class="border-b border-gray-200 dark:border-gray-700 pb-3">
+              <h2 class="text-lg font-semibold text-gray-900 dark:text-white">{{ _("Connection") }}</h2>
+              <p class="text-sm text-gray-600 dark:text-gray-400">
+                {{ _("Use an API token of an Authentik service account that may view, add and change users, and add users to groups.") }}
+              </p>
+            </div>
+            <div>
+              {{ form.url.label(class=label_class) }}
+              {{ form.url(class=input_class) }}
+              {{ errors(form.url) }}
+            </div>
+            <div>
+              {{ form.api_token.label(class=label_class) }}
+              {{ form.api_token(class=input_class, autocomplete="new-password", placeholder=(_("Saved. Leave empty to keep it.") if config and config.api_token_encrypted else "")) }}
+              <p class="text-xs text-gray-500 dark:text-gray-400 mt-1">
+                {{ _("In Authentik: Directory → Tokens and App passwords → Create, with intent API. Encrypted before storage.") }}
+              </p>
+              {{ errors(form.api_token) }}
+            </div>
+            {{ switch_row(form.verify_cert, _("Verify Certificate"), _("Turn off only for a self-signed certificate")) }}
+            <div class="pt-2">
+              <button type="button"
+                      hx-post="{{ url_for('settings.test_authentik_connection') }}"
+                      hx-include="closest form"
+                      hx-target="#authentik-test-result"
+                      hx-swap="innerHTML"
+                      class="inline-flex items-center px-4 py-2 bg-blue-600 text-white rounded-lg hover:bg-blue-700 text-sm font-medium transition-colors">
+                {{ _("Test Connection") }}
+              </button>
+              <div id="authentik-test-result" class="mt-3"></div>
+            </div>
+          </div>
+          {# ───── New users ───── #}
+          <div class="space-y-4">
+            <div class="border-b border-gray-200 dark:border-gray-700 pb-3">
+              <h2 class="text-lg font-semibold text-gray-900 dark:text-white">{{ _("New Users") }}</h2>
+              <p class="text-sm text-gray-600 dark:text-gray-400">{{ _("How Wizarr creates users in Authentik") }}</p>
+            </div>
+            <div class="grid grid-cols-1 sm:grid-cols-2 gap-4">
+              <div>
+                {{ form.user_type.label(class=label_class) }}
+                {{ form.user_type(class=input_class) }}
+              </div>
+              <div>
+                {{ form.user_path.label(class=label_class) }}
+                {{ form.user_path(class=input_class) }}
+                {{ errors(form.user_path) }}
+              </div>
+            </div>
+            <div>
+              <p class="{{ label_class }}">{{ form.group_pks.label.text }}</p>
+              {% if groups_error %}
+                {% with level="warning", message=groups_error %}
+                  {% include "_partials/ldap_alert.html" %}
+                {% endwith %}
+              {% elif not form.group_pks.choices %}
+                <p class="text-sm text-gray-500 dark:text-gray-400">
+                  {{ _("Save the URL and token to choose groups.") }}
+                </p>
+              {% else %}
+                <div class="grid grid-cols-1 sm:grid-cols-2 gap-2 max-h-60 overflow-y-auto rounded-lg border border-gray-200 dark:border-gray-600 p-3">
+                  {% for value, label in form.group_pks.choices %}
+                    <label class="flex items-center gap-2 text-sm text-gray-900 dark:text-gray-200">
+                      <input type="checkbox"
+                             name="group_pks"
+                             value="{{ value }}"
+                             {% if value in (form.group_pks.data or []) %}checked{% endif %}
+                             class="rounded border-gray-300 text-primary focus:ring-primary dark:border-gray-600 dark:bg-gray-700">
+                      {{ label }}
+                    </label>
+                  {% endfor %}
+                </div>
+              {% endif %}
+              <p class="text-xs text-gray-500 dark:text-gray-400 mt-1">
+                {{ _("Every new user joins these groups, for example the group your LDAP outpost or Jellyfin's LDAP search filter allows.") }}
+              </p>
+            </div>
+          </div>
+          {# ───── Jellyfin ───── #}
+          <div class="space-y-4">
+            <div class="border-b border-gray-200 dark:border-gray-700 pb-3">
+              <h2 class="text-lg font-semibold text-gray-900 dark:text-white">{{ _("Jellyfin") }}</h2>
+            </div>
+            {{ switch_row(form.jellyfin_ldap_login, _("Switch Jellyfin accounts to LDAP login"), _("Wizarr sets the authentication provider of the Jellyfin accounts it makes or hands over, so they sign in with their Authentik password.") ) }}
+            <div>
+              {{ form.jellyfin_auth_provider.label(class=label_class) }}
+              {{ form.jellyfin_auth_provider(class=input_class) }}
+              <p class="text-xs text-gray-500 dark:text-gray-400 mt-1">
+                {{ _("The Jellyfin LDAP plugin's provider name. Change it only if you use another plugin.") }}
+              </p>
+              {{ errors(form.jellyfin_auth_provider) }}
+            </div>
+          </div>
+          <div class="pt-6 border-t border-gray-200 dark:border-gray-700">
+            <button type="submit"
+                    class="w-full sm:w-auto inline-flex items-center justify-center px-6 py-3 bg-primary hover:bg-primary/90 text-white font-medium rounded-lg text-sm focus:ring-4 focus:ring-primary/20 transition-colors">
+              {{ _("Save Settings") }}
+            </button>
+          </div>
+        </form>
+      </div>
+    </div>
+    {# ───── Existing members ───── #}
+    {% if config and config.enabled %}
+      <div class="bg-white dark:bg-gray-800 rounded-lg shadow-sm border border-gray-200 dark:border-gray-700">
+        <div class="p-6 space-y-6">
+          <div class="border-b border-gray-200 dark:border-gray-700 pb-3">
+            <h2 class="text-lg font-semibold text-gray-900 dark:text-white">{{ _("Existing Jellyfin Members") }}</h2>
+            <p class="text-sm text-gray-600 dark:text-gray-400">
+              {{ _("Make one invite for each Jellyfin account that has no Authentik login yet. Each member picks a username and password; their account is renamed to that username and keeps its watch history.") }}
+            </p>
+          </div>
+          <p class="text-sm text-gray-700 dark:text-gray-300">
+            {% if linkable %}
+              {{ ngettext("%(num)d account has no login or invite yet.", "%(num)d accounts have no login or invite yet.", linkable|length) }}
+            {% else %}
+              {{ _("Every Jellyfin account has a login or an invite. Sync users on the Users page if accounts are missing.") }}
+            {% endif %}
+          </p>
+          {% if linkable and bulk_form.server_id.choices %}
+            <form hx-post="{{ url_for('settings.create_linked_invites') }}"
+                  hx-target="#tab-body"
+                  hx-swap="innerHTML"
+                  hx-confirm="{{ _('Create one invite for each account without a login?') }}"
+                  class="grid grid-cols-1 sm:grid-cols-3 gap-4 items-end">
+              <div>
+                {{ bulk_form.server_id.label(class=label_class) }}
+                {{ bulk_form.server_id(class=input_class) }}
+              </div>
+              <div>
+                {{ bulk_form.expires.label(class=label_class) }}
+                {{ bulk_form.expires(class=input_class) }}
+              </div>
+              <button type="submit"
+                      class="inline-flex items-center justify-center px-4 py-2.5 bg-primary hover:bg-primary/90 text-white rounded-lg text-sm font-medium">
+                {{ _("Create Invites") }}
+              </button>
+            </form>
+          {% endif %}
+          {% if bulk %}
+            <div class="space-y-2">
+              <h3 class="text-sm font-semibold text-gray-900 dark:text-white">
+                {{ ngettext("%(num)d invite created", "%(num)d invites created", bulk|length) }}
+              </h3>
+              <textarea readonly
+                        rows="{{ [bulk|length, 10]|min }}"
+                        class="{{ input_class }} font-mono"
+                        onclick="this.select()">{% for item in bulk %}{{ item.username }},{{ invite_base }}/j/{{ item.code }}
+{% endfor %}</textarea>
+              <p class="text-xs text-gray-500 dark:text-gray-400">
+                {{ _("Username and invite link, one per line. Click to select all and copy.") }}
+              </p>
+            </div>
+          {% endif %}
+          {% if pending %}
+            <div class="space-y-2">
+              <h3 class="text-sm font-semibold text-gray-900 dark:text-white">{{ _("Unused invites for existing accounts") }}</h3>
+              <div class="overflow-x-auto rounded-lg border border-gray-200 dark:border-gray-700">
+                <table class="w-full text-sm text-left text-gray-700 dark:text-gray-300">
+                  <thead class="bg-gray-50 dark:bg-gray-700/50 text-xs uppercase">
+                    <tr>
+                      <th class="px-4 py-2">{{ _("Jellyfin account") }}</th>
+                      <th class="px-4 py-2">{{ _("Invite link") }}</th>
+                      <th class="px-4 py-2">{{ _("Expires") }}</th>
+                    </tr>
+                  </thead>
+                  <tbody>
+                    {% for invite in pending %}
+                      <tr class="border-t border-gray-200 dark:border-gray-700">
+                        <td class="px-4 py-2">{{ invite.link_user.username if invite.link_user else _("(account removed)") }}</td>
+                        <td class="px-4 py-2 font-mono break-all">{{ invite_base }}/j/{{ invite.code }}</td>
+                        <td class="px-4 py-2">{{ invite.expires.strftime("%Y-%m-%d") if invite.expires else _("Never") }}</td>
+                      </tr>
+                    {% endfor %}
+                  </tbody>
+                </table>
+              </div>
+            </div>
+          {% endif %}
+        </div>
+      </div>
+    {% endif %}
+  </div>
+</section>

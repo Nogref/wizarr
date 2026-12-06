@@ -36,7 +36,13 @@ def flag(name: str) -> bool:
     return isinstance(joined, dict) and bool(joined.get(name))
 
 
-def set_flag(name: str, value: bool) -> None:
+def stored(name: str):
+    """Return a value that a later step stored with the record, or None."""
+    joined = session.get(SESSION_KEY)
+    return joined.get(name) if isinstance(joined, dict) else None
+
+
+def set_flag(name: str, value) -> None:
     joined = session.get(SESSION_KEY)
     if isinstance(joined, dict):
         session[SESSION_KEY] = {**joined, name: value}

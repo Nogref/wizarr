@@ -244,6 +244,30 @@
               </p>
             </div>
           {% endif %}
+          <!-- Authentik Section -->
+          {% if authentik_enabled %}
+            <div class="space-y-3 border-t border-gray-200 pt-6 dark:border-gray-700">
+              <h2 class="mb-4 text-base font-semibold text-gray-800 dark:text-gray-200">{{ _("Authentik") }}</h2>
+              {{ toggle("create_authentik_user", "create_authentik_user", _("Create Authentik login"), true) }}
+              <p class="text-xs text-gray-500 dark:text-gray-400">
+                {{ _("The invitee's username and password become an Authentik login, and their Jellyfin account signs in through LDAP.") }}
+              </p>
+              {% if linkable_accounts %}
+                <div>
+                  <label for="link_user_id" class="{{ label_class }}">{{ _("Existing Jellyfin account") }}</label>
+                  <select id="link_user_id" name="link_user_id" class="{{ field_class }}">
+                    <option value="">{{ _("None: make a new account") }}</option>
+                    {% for account in linkable_accounts %}
+                      <option value="{{ account.id }}">{{ account.username }} ({{ account.server.name }})</option>
+                    {% endfor %}
+                  </select>
+                  <p class="mt-1 text-xs text-gray-500 dark:text-gray-400">
+                    {{ _("For an existing member: their account is renamed to the username they choose, and keeps its watch history. Select only that Jellyfin server, not Plex. The invite becomes single-use.") }}
+                  </p>
+                </div>
+              {% endif %}
+            </div>
+          {% endif %}
         </div>
       </div>
     </div>
