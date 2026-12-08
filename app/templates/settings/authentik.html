@@ -200,7 +200,7 @@
           <div class="border-b border-gray-200 dark:border-gray-700 pb-3">
             <h2 class="text-lg font-semibold text-gray-900 dark:text-white">{{ _("Plex Members") }}</h2>
             <p class="text-sm text-gray-600 dark:text-gray-400">
-              {{ _("Make one Jellyfin invite for each Plex member who has no Jellyfin account yet. Their Plex username is filled in and locked, so the Jellyfin and Authentik names match Plex and watch-sync tools like JellyPlex-Watched pair the accounts without a user mapping.") }}
+              {{ _("Choose Plex members who have no Jellyfin account yet, and Wizarr makes a Jellyfin invite for each. Their Plex username is filled in and locked, so the Jellyfin and Authentik names match Plex and watch-sync tools like JellyPlex-Watched pair the accounts without a user mapping.") }}
             </p>
           </div>
           <p class="text-sm text-gray-700 dark:text-gray-300">
@@ -210,28 +210,77 @@
               {{ _("Every Plex member has a Jellyfin account or an invite. Sync users on the Users page if members are missing.") }}
             {% endif %}
           </p>
-          {% if plex_members and plex_form.plex_server_id.choices and plex_form.jellyfin_server_id.choices %}
+          {% if plex_members and plex_form.jellyfin_server_id.choices %}
             <form hx-post="{{ url_for('settings.create_plex_member_invites') }}"
                   hx-target="#tab-body"
                   hx-swap="innerHTML"
-                  hx-confirm="{{ _('Create one Jellyfin invite for each Plex member without an account?') }}"
-                  class="grid grid-cols-1 sm:grid-cols-4 gap-4 items-end">
-              <div>
-                {{ plex_form.plex_server_id.label(class=label_class) }}
-                {{ plex_form.plex_server_id(class=input_class) }}
+                  hx-confirm="{{ _('Create a Jellyfin invite for each selected Plex member?') }}"
+                  onchange="var n=this.querySelectorAll('input[name=member_ids]:checked').length;this.querySelector('[data-selected-count]').textContent=n;this.querySelector('[data-submit]').disabled=n===0;"
+                  class="space-y-4">
+              <div class="grid grid-cols-1 sm:grid-cols-2 gap-4">
+                <div>
+                  {{ plex_form.jellyfin_server_id.label(class=label_class) }}
+                  {{ plex_form.jellyfin_server_id(class=input_class) }}
+                </div>
+                <div>
+                  {{ plex_form.expires.label(class=label_class) }}
+                  {{ plex_form.expires(class=input_class) }}
+                </div>
               </div>
-              <div>
-                {{ plex_form.jellyfin_server_id.label(class=label_class) }}
-                {{ plex_form.jellyfin_server_id(class=input_class) }}
+              <div class="rounded-lg border border-gray-200 dark:border-gray-700 overflow-hidden">
+                <div class="flex flex-wrap items-center justify-between gap-3 px-4 py-2 bg-gray-50 dark:bg-gray-700/50 border-b border-gray-200 dark:border-gray-700">
+                  <label class="flex items-center gap-2 text-sm font-medium text-gray-900 dark:text-white">
+                    <input type="checkbox"
+                           onchange="var on=this.checked;this.form.querySelectorAll('tr:not([hidden]) input[name=member_ids]').forEach(function(b){b.checked=on;});"
+                           class="rounded border-gray-300 text-primary focus:ring-primary dark:border-gray-600 dark:bg-gray-700">
+                    {{ _("Select all") }}
+                  </label>
+                  <input type="search"
+                         aria-label="{{ _('Filter members') }}"
+                         placeholder="{{ _('Filter by name or email') }}"
+                         onkeydown="if(event.key==='Enter'){event.preventDefault();}"
+                         oninput="var q=this.value.trim().toLowerCase();this.form.querySelectorAll('tr[data-name]').forEach(function(r){r.hidden=!!q&&r.dataset.name.indexOf(q)<0;});"
+                         class="w-full sm:w-64 bg-white border border-gray-300 text-gray-900 text-sm rounded-lg focus:ring-primary focus:border-primary p-2 dark:bg-gray-700 dark:border-gray-600 dark:text-white">
+                </div>
+                <div class="max-h-80 overflow-y-auto">
+                  <table class="w-full text-sm text-left text-gray-700 dark:text-gray-300">
+                    <tbody>
+                      {% for member in plex_members %}
+                        <tr data-name="{{ (member.username ~ ' ' ~ (member.email if member.email and member.email != 'empty' else ''))|lower }}"
+                            class="border-t first:border-t-0 border-gray-200 dark:border-gray-700 hover:bg-gray-50 dark:hover:bg-gray-700/30">
+                          <td class="w-10 px-4 py-2">
+                            <input type="checkbox"
+                                   id="member-{{ member.id }}"
+                                   name="member_ids"
+                                   value="{{ member.id }}"
+                                   class="rounded border-gray-300 text-primary focus:ring-primary dark:border-gray-600 dark:bg-gray-700">
+                          </td>
+                          <td class="px-2 py-2">
+                            <label for="member-{{ member.id }}" class="block cursor-pointer">
+                              <span class="font-medium text-gray-900 dark:text-white">{{ member.username }}</span>
+                              {% if member.email and member.email != "empty" %}
+                                <span class="block text-xs text-gray-500 dark:text-gray-400">{{ member.email }}</span>
+                              {% endif %}
+                            </label>
+                          </td>
+                          <td class="px-4 py-2 text-right text-xs text-gray-500 dark:text-gray-400">{{ member.server.name }}</td>
+                        </tr>
+                      {% endfor %}
+                    </tbody>
+                  </table>
+                </div>
               </div>
-              <div>
-                {{ plex_form.expires.label(class=label_class) }}
-                {{ plex_form.expires(class=input_class) }}
+              <div class="flex flex-wrap items-center justify-between gap-3">
+                <p class="text-sm text-gray-600 dark:text-gray-400">
+                  {{ _("Selected:") }} <span data-selected-count>0</span>
+                </p>
+                <button type="submit"
+                        data-submit
+                        disabled
+                        class="inline-flex items-center justify-center px-4 py-2.5 bg-primary hover:bg-primary/90 text-white rounded-lg text-sm font-medium disabled:opacity-50 disabled:cursor-not-allowed">
+                  {{ _("Create Invites") }}
+                </button>
               </div>
-              <button type="submit"
-                      class="inline-flex items-center justify-center px-4 py-2.5 bg-primary hover:bg-primary/90 text-white rounded-lg text-sm font-medium">
-                {{ _("Create Invites") }}
-              </button>
             </form>
           {% endif %}
         </div>

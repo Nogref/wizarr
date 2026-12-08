@@ -610,13 +610,9 @@ def _authentik_page(
         .order_by(MediaServer.name)
         .all()
     )
-    plex_servers = (
-        MediaServer.query.filter_by(server_type="plex").order_by(MediaServer.name).all()
-    )
     bulk_form = LinkedInvitesForm(formdata=None)
     bulk_form.server_id.choices = [(s.id, s.name) for s in jellyfin_servers]
     plex_form = PlexMemberInvitesForm(formdata=None)
-    plex_form.plex_server_id.choices = [(s.id, s.name) for s in plex_servers]
     plex_form.jellyfin_server_id.choices = [(s.id, s.name) for s in jellyfin_servers]
     enabled = bool(config and config.enabled)
     linkable = linkable_jellyfin_accounts() if enabled else []
@@ -823,32 +819,31 @@ def create_plex_member_invites():
 
     if not config:
         return page(notice=("error", _("Turn on Authentik first.")))
-    plex = db.session.get(MediaServer, request.form.get("plex_server_id", type=int))
     jellyfin = db.session.get(
         MediaServer, request.form.get("jellyfin_server_id", type=int)
     )
-    if not plex or plex.server_type != "plex":
-        return page(notice=("error", _("Choose a Plex server.")))
     if not jellyfin or jellyfin.server_type != "jellyfin":
         return page(notice=("error", _("Choose a Jellyfin server.")))
+    member_ids = [
+        int(v) for v in request.form.getlist("member_ids") if str(v).isdigit()
+    ]
+    if not member_ids:
+        return page(notice=("error", _("Select at least one Plex member.")))
 
     expires = request.form.get("expires", "month")
     if expires not in ("week", "month", "never"):
         expires = "month"
-    try:
-        made = make_invites(plex, jellyfin, expires)
-    except ValueError as exc:
-        db.session.rollback()
-        return page(notice=("error", str(exc)))
+    made, skipped = make_invites(member_ids, jellyfin, expires)
 
     logging.info(
-        "Created %d Jellyfin invites for Plex members of %s", len(made), plex.name
+        "Created %d Jellyfin invites for Plex members (%d skipped)",
+        len(made),
+        len(skipped),
     )
-    if not made:
-        return page(
-            notice=(
-                "info",
-                _("Every Plex member already has a Jellyfin account or an invite."),
-            )
+    notice = None
+    if skipped:
+        notice = (
+            "warning" if made else "error",
+            _("No invite for: %(names)s", names="; ".join(skipped)),
         )
-    return page(bulk=made)
+    return page(bulk=made, notice=notice)

@@ -150,17 +150,36 @@ def plex_members_to_invite(
 
 
 def create_plex_member_invites(
-    plex_server: MediaServer, jellyfin_server: MediaServer, expires: str = "month"
-) -> list[BulkInvite]:
-    """Make one Jellyfin invite for every Plex member without an account.
+    member_ids: list[int], jellyfin_server: MediaServer, expires: str = "month"
+) -> tuple[list[BulkInvite], list[str]]:
+    """Make one Jellyfin invite for each chosen Plex member.
 
     Each invite is single-use, locks the member's Plex username, and creates
-    an Authentik login when Authentik is turned on.
+    an Authentik login when Authentik is turned on. Members who meanwhile
+    got a Jellyfin account or an invite are skipped. Returns the invites and
+    a message for each skipped member.
     """
-    return [
-        _create([jellyfin_server.id], member, expires)
-        for member in plex_members_to_invite(plex_server.id, jellyfin_server.id)
-    ]
+    eligible = {
+        member.id: member
+        for member in plex_members_to_invite(jellyfin_server_id=jellyfin_server.id)
+    }
+    made: list[BulkInvite] = []
+    skipped: list[str] = []
+    for member_id in dict.fromkeys(member_ids):  # keep order, drop repeats
+        member = eligible.get(member_id)
+        if member is None:
+            account = db.session.get(User, member_id)
+            name = account.username if account else f"#{member_id}"
+            skipped.append(
+                f"{name}: already has a Jellyfin account or an unused invite"
+            )
+            continue
+        try:
+            made.append(_create([jellyfin_server.id], member, expires))
+        except ValueError as exc:
+            db.session.rollback()
+            skipped.append(f"{member.username}: {exc}")
+    return made, skipped
 
 
 def link_plex_identity(invitation: Invitation, username: str) -> None:

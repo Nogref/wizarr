@@ -946,27 +946,71 @@ def test_plex_members_to_invite(ak_config, jellyfin, jf_server, plex_server):
     assert plex_members_to_invite(plex_server.id, jf_server.id) == [alice]
 
 
-def test_bulk_plex_member_invites_from_the_settings_page(
+def test_bulk_plex_member_invites_for_the_selected_members(
     admin_client, ak_config, authentik, jellyfin, jf_server, plex_server
 ):
-    _plex_member(plex_server, "alice")
+    alice = _plex_member(plex_server, "alice")
     _plex_member(plex_server, "bob")
+    carol = _plex_member(plex_server, "carol")
+
+    page = admin_client.get("/settings/authentik").data
+    for name in (b"alice", b"bob", b"carol"):
+        assert name in page
+    assert page.count(b'name="member_ids"') == 3
 
     response = admin_client.post(
         "/settings/authentik/plex-member-invites",
         data={
-            "plex_server_id": str(plex_server.id),
             "jellyfin_server_id": str(jf_server.id),
             "expires": "month",
+            "member_ids": [str(alice.id), str(carol.id)],
         },
     )
 
     assert b"2 invites created" in response.data
-    assert re.search(rb"bob,http://localhost/j/\w+", response.data)
+    assert re.search(rb"alice,http://localhost/j/\w+", response.data)
+    assert re.search(rb"carol,http://localhost/j/\w+", response.data)
+    assert b"bob,http" not in response.data
     invites = Invitation.query.filter(Invitation.link_user_id.isnot(None)).all()
-    assert len(invites) == 2
+    assert sorted(i.link_user_id for i in invites) == sorted([alice.id, carol.id])
     assert all(i.create_authentik_user and not i.unlimited for i in invites)
     assert all([s.id for s in i.servers] == [jf_server.id] for i in invites)
+    # Bob is still offered; the others have invites now.
+    page = admin_client.get("/settings/authentik").data
+    assert page.count(b'name="member_ids"') == 1
+
+
+def test_bulk_plex_member_invites_need_a_selection(
+    admin_client, ak_config, jellyfin, jf_server, plex_server
+):
+    _plex_member(plex_server, "alice")
+    response = admin_client.post(
+        "/settings/authentik/plex-member-invites",
+        data={"jellyfin_server_id": str(jf_server.id), "expires": "month"},
+    )
+    assert b"Select at least one Plex member." in response.data
+    assert Invitation.query.count() == 0
+
+
+def test_bulk_plex_member_invites_skip_members_who_got_an_account(
+    admin_client, ak_config, jellyfin, jf_server, plex_server
+):
+    alice = _plex_member(plex_server, "alice")
+    bob = _plex_member(plex_server, "bob")
+    # Bob got a Jellyfin account after the page was loaded.
+    _existing_member(jellyfin, jf_server, "Bob")
+
+    response = admin_client.post(
+        "/settings/authentik/plex-member-invites",
+        data={
+            "jellyfin_server_id": str(jf_server.id),
+            "member_ids": [str(alice.id), str(bob.id)],
+        },
+    )
+
+    assert b"1 invite created" in response.data
+    assert b"No invite for: bob: already has a Jellyfin account" in response.data
+    assert [i.link_user_id for i in Invitation.query.all()] == [alice.id]
 
 
 def test_invite_modal_offers_plex_members(

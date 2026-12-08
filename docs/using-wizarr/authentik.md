@@ -60,10 +60,12 @@ Then turn on **Create Authentik login** when you create an invite.
 For members who use Plex and need a Jellyfin account, make invites tied to
 their Plex accounts:
 
-* **All at once**: Settings → Authentik → Plex Members → Create Invites. Wizarr
-  makes one single-use Jellyfin invite for every Plex member who has no
-  Jellyfin account (an account with the same name) and no invite yet, and lists
-  the usernames with their links.
+* **Several at once**: Settings → Authentik → Plex Members lists every Plex
+  member who has no Jellyfin account (an account with the same name) and no
+  invite yet. Tick the members you want (or Select all; the filter box helps
+  with long lists), choose the Jellyfin server and click Create Invites.
+  Wizarr makes one single-use invite per member and lists the usernames with
+  their links.
 * **One at a time**: when creating an invite, select only the Jellyfin server
   and pick the member under **Existing member → Plex member**.
 

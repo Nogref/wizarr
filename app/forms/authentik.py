@@ -75,7 +75,6 @@ class LinkedInvitesForm(FlaskForm):
 class PlexMemberInvitesForm(FlaskForm):
     """Bulk Jellyfin invites for Plex members, keeping their Plex usernames."""
 
-    plex_server_id = SelectField(_l("Plex Server"), coerce=int, choices=[])
     jellyfin_server_id = SelectField(_l("Jellyfin Server"), coerce=int, choices=[])
     expires = SelectField(
         _l("Invites expire after"),
