@@ -831,3 +831,150 @@ def test_settings_page_needs_a_token_the_first_time(admin_client, session):
     )
     assert b"Enter the API token." in response.data
     assert AuthentikConfiguration.query.count() == 0
+
+
+# ─── Plex members moving to Jellyfin ────────────────────────────────────────
+
+
+@pytest.fixture
+def plex_server(session):
+    server = MediaServer(
+        name="Plex", server_type="plex", url="http://plex.local", api_key="k"
+    )
+    session.add(server)
+    session.commit()
+    return server
+
+
+def _plex_member(server, name, *, admin=False, email="member@plex.tv") -> User:
+    user = User(
+        token=f"plex-{name}",
+        username=name,
+        email=email,
+        code="empty",
+        server_id=server.id,
+        is_admin=admin,
+    )
+    db.session.add(user)
+    db.session.commit()
+    return user
+
+
+def test_plex_member_keeps_their_plex_username(
+    client, ak_config, authentik, jellyfin, jf_server, plex_server
+):
+    member = _plex_member(plex_server, "SuperLongPlexName99")
+    invite = _invite(
+        jf_server, create_authentik_user="true", link_user_id=str(member.id)
+    )
+
+    page = client.get(f"/j/{invite.code}")
+    assert b'value="SuperLongPlexName99"' in page.data
+    assert b"readonly" in page.data
+
+    # Whatever the form sends, the Plex username is used.
+    response = _sign_up(client, invite.code, "somethingelse")
+
+    assert response.status_code == 302
+    assert [u["Name"] for u in jellyfin.users.values()] == ["SuperLongPlexName99"]
+    ak_user = authentik.user_named("SuperLongPlexName99")
+    assert ak_user is not None
+    jf_user = User.query.filter_by(server_id=jf_server.id).one()
+    assert jf_user.username == "SuperLongPlexName99"
+    assert jf_user.authentik_user_pk == ak_user["pk"]
+    # Wizarr shows the Plex and Jellyfin accounts as one person.
+    db.session.refresh(member)
+    assert member.identity_id is not None
+    assert jf_user.identity_id == member.identity_id
+
+
+def test_plex_member_name_taken_in_authentik(
+    client, ak_config, authentik, jellyfin, jf_server, plex_server
+):
+    authentik.add_user("bob")
+    member = _plex_member(plex_server, "bob")
+    invite = _invite(
+        jf_server, create_authentik_user="true", link_user_id=str(member.id)
+    )
+
+    response = _sign_up(client, invite.code, "bob")
+
+    assert response.status_code == 200
+    assert b"An account with your Plex username exists already" in response.data
+    assert jellyfin.users == {}
+
+
+def test_plex_member_invite_without_authentik(
+    client, ak_config, authentik, jellyfin, jf_server, plex_server
+):
+    member = _plex_member(plex_server, "carol")
+    invite = _invite(jf_server, link_user_id=str(member.id))
+
+    assert _sign_up(client, invite.code, "x").status_code == 302
+
+    assert [u["Name"] for u in jellyfin.users.values()] == ["carol"]
+    assert authentik.users == {}
+
+
+def test_plex_member_invite_rules(ak_config, jellyfin, jf_server, plex_server):
+    member = _plex_member(plex_server, "dave")
+    with pytest.raises(ValueError, match="cannot include Plex"):
+        create_invite(
+            MultiDict(
+                [
+                    ("server_ids", str(jf_server.id)),
+                    ("server_ids", str(plex_server.id)),
+                    ("link_user_id", str(member.id)),
+                ]
+            )
+        )
+    _existing_member(jellyfin, jf_server, "Dave")
+    with pytest.raises(ValueError, match="already has an account named dave"):
+        _invite(jf_server, link_user_id=str(member.id))
+
+
+def test_plex_members_to_invite(ak_config, jellyfin, jf_server, plex_server):
+    from app.services.authentik.linking import plex_members_to_invite
+
+    alice = _plex_member(plex_server, "alice")
+    _plex_member(plex_server, "owner", admin=True)
+    _plex_member(plex_server, "Bob")
+    _existing_member(jellyfin, jf_server, "bob")  # has a Jellyfin account
+    carol = _plex_member(plex_server, "carol")
+    _invite(jf_server, link_user_id=str(carol.id))  # has an invite
+
+    assert plex_members_to_invite(plex_server.id, jf_server.id) == [alice]
+
+
+def test_bulk_plex_member_invites_from_the_settings_page(
+    admin_client, ak_config, authentik, jellyfin, jf_server, plex_server
+):
+    _plex_member(plex_server, "alice")
+    _plex_member(plex_server, "bob")
+
+    response = admin_client.post(
+        "/settings/authentik/plex-member-invites",
+        data={
+            "plex_server_id": str(plex_server.id),
+            "jellyfin_server_id": str(jf_server.id),
+            "expires": "month",
+        },
+    )
+
+    assert b"2 invites created" in response.data
+    assert re.search(rb"bob,http://localhost/j/\w+", response.data)
+    invites = Invitation.query.filter(Invitation.link_user_id.isnot(None)).all()
+    assert len(invites) == 2
+    assert all(i.create_authentik_user and not i.unlimited for i in invites)
+    assert all([s.id for s in i.servers] == [jf_server.id] for i in invites)
+
+
+def test_invite_modal_offers_plex_members(
+    admin_client, ak_config, jellyfin, jf_server, plex_server
+):
+    _plex_member(plex_server, "PlexOnlyPete")
+    page = admin_client.get(
+        f"/invite?server_id={jf_server.id}", headers={"HX-Request": "true"}
+    ).data
+    assert b"Plex member: keeps their Plex username" in page
+    assert b"PlexOnlyPete (Plex)" in page

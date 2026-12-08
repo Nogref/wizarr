@@ -99,9 +99,7 @@
                   {% include "_partials/ldap_alert.html" %}
                 {% endwith %}
               {% elif not form.group_pks.choices %}
-                <p class="text-sm text-gray-500 dark:text-gray-400">
-                  {{ _("Save the URL and token to choose groups.") }}
-                </p>
+                <p class="text-sm text-gray-500 dark:text-gray-400">{{ _("Save the URL and token to choose groups.") }}</p>
               {% else %}
                 <div class="grid grid-cols-1 sm:grid-cols-2 gap-2 max-h-60 overflow-y-auto rounded-lg border border-gray-200 dark:border-gray-600 p-3">
                   {% for value, label in form.group_pks.choices %}
@@ -126,7 +124,7 @@
             <div class="border-b border-gray-200 dark:border-gray-700 pb-3">
               <h2 class="text-lg font-semibold text-gray-900 dark:text-white">{{ _("Jellyfin") }}</h2>
             </div>
-            {{ switch_row(form.jellyfin_ldap_login, _("Switch Jellyfin accounts to LDAP login"), _("Wizarr sets the authentication provider of the Jellyfin accounts it makes or hands over, so they sign in with their Authentik password.") ) }}
+            {{ switch_row(form.jellyfin_ldap_login, _("Switch Jellyfin accounts to LDAP login"), _("Wizarr sets the authentication provider of the Jellyfin accounts it makes or hands over, so they sign in with their Authentik password.")) }}
             <div>
               {{ form.jellyfin_auth_provider.label(class=label_class) }}
               {{ form.jellyfin_auth_provider(class=input_class) }}
@@ -145,12 +143,104 @@
         </form>
       </div>
     </div>
-    {# ───── Existing members ───── #}
     {% if config and config.enabled %}
+      {% if bulk or pending %}
+        <div id="member-invites"
+             class="bg-white dark:bg-gray-800 rounded-lg shadow-sm border border-gray-200 dark:border-gray-700">
+          <div class="p-6 space-y-6">
+            {% if bulk %}
+              <div class="space-y-2">
+                <h3 class="text-sm font-semibold text-gray-900 dark:text-white">
+                  {{ ngettext("%(num)d invite created", "%(num)d invites created", bulk|length) }}
+                </h3>
+                <textarea readonly rows="{{ [bulk|length, 10]|min }}" class="{{ input_class }} font-mono" onclick="this.select()">{% for item in bulk %}{{ item.username }},{{ invite_base }}/j/{{ item.code }}
+{% endfor %}</textarea>
+                <p class="text-xs text-gray-500 dark:text-gray-400">
+                  {{ _("Username and invite link, one per line. Click to select all and copy.") }}
+                </p>
+              </div>
+            {% endif %}
+            {% if pending %}
+              <div class="space-y-2">
+                <h3 class="text-sm font-semibold text-gray-900 dark:text-white">{{ _("Unused invites for existing members") }}</h3>
+                <div class="overflow-x-auto rounded-lg border border-gray-200 dark:border-gray-700">
+                  <table class="w-full text-sm text-left text-gray-700 dark:text-gray-300">
+                    <thead class="bg-gray-50 dark:bg-gray-700/50 text-xs uppercase">
+                      <tr>
+                        <th class="px-4 py-2">{{ _("Member") }}</th>
+                        <th class="px-4 py-2">{{ _("Invite link") }}</th>
+                        <th class="px-4 py-2">{{ _("Expires") }}</th>
+                      </tr>
+                    </thead>
+                    <tbody>
+                      {% for invite in pending %}
+                        <tr class="border-t border-gray-200 dark:border-gray-700">
+                          <td class="px-4 py-2">
+                            {% if invite.link_user %}
+                              {{ invite.link_user.username }} <span class="text-xs text-gray-500">({{ invite.link_user.server.name if invite.link_user.server else "" }})</span>
+                            {% else %}
+                              {{ _("(account removed)") }}
+                            {% endif %}
+                          </td>
+                          <td class="px-4 py-2 font-mono break-all">{{ invite_base }}/j/{{ invite.code }}</td>
+                          <td class="px-4 py-2">{{ invite.expires.strftime("%Y-%m-%d") if invite.expires else _("Never") }}</td>
+                        </tr>
+                      {% endfor %}
+                    </tbody>
+                  </table>
+                </div>
+              </div>
+            {% endif %}
+          </div>
+        </div>
+      {% endif %}
+      {# ───── Plex members ───── #}
       <div class="bg-white dark:bg-gray-800 rounded-lg shadow-sm border border-gray-200 dark:border-gray-700">
         <div class="p-6 space-y-6">
           <div class="border-b border-gray-200 dark:border-gray-700 pb-3">
-            <h2 class="text-lg font-semibold text-gray-900 dark:text-white">{{ _("Existing Jellyfin Members") }}</h2>
+            <h2 class="text-lg font-semibold text-gray-900 dark:text-white">{{ _("Plex Members") }}</h2>
+            <p class="text-sm text-gray-600 dark:text-gray-400">
+              {{ _("Make one Jellyfin invite for each Plex member who has no Jellyfin account yet. Their Plex username is filled in and locked, so the Jellyfin and Authentik names match Plex and watch-sync tools like JellyPlex-Watched pair the accounts without a user mapping.") }}
+            </p>
+          </div>
+          <p class="text-sm text-gray-700 dark:text-gray-300">
+            {% if plex_members %}
+              {{ ngettext("%(num)d Plex member has no Jellyfin account or invite yet.", "%(num)d Plex members have no Jellyfin account or invite yet.", plex_members|length) }}
+            {% else %}
+              {{ _("Every Plex member has a Jellyfin account or an invite. Sync users on the Users page if members are missing.") }}
+            {% endif %}
+          </p>
+          {% if plex_members and plex_form.plex_server_id.choices and plex_form.jellyfin_server_id.choices %}
+            <form hx-post="{{ url_for('settings.create_plex_member_invites') }}"
+                  hx-target="#tab-body"
+                  hx-swap="innerHTML"
+                  hx-confirm="{{ _('Create one Jellyfin invite for each Plex member without an account?') }}"
+                  class="grid grid-cols-1 sm:grid-cols-4 gap-4 items-end">
+              <div>
+                {{ plex_form.plex_server_id.label(class=label_class) }}
+                {{ plex_form.plex_server_id(class=input_class) }}
+              </div>
+              <div>
+                {{ plex_form.jellyfin_server_id.label(class=label_class) }}
+                {{ plex_form.jellyfin_server_id(class=input_class) }}
+              </div>
+              <div>
+                {{ plex_form.expires.label(class=label_class) }}
+                {{ plex_form.expires(class=input_class) }}
+              </div>
+              <button type="submit"
+                      class="inline-flex items-center justify-center px-4 py-2.5 bg-primary hover:bg-primary/90 text-white rounded-lg text-sm font-medium">
+                {{ _("Create Invites") }}
+              </button>
+            </form>
+          {% endif %}
+        </div>
+      </div>
+      {# ───── Existing Jellyfin accounts ───── #}
+      <div class="bg-white dark:bg-gray-800 rounded-lg shadow-sm border border-gray-200 dark:border-gray-700">
+        <div class="p-6 space-y-6">
+          <div class="border-b border-gray-200 dark:border-gray-700 pb-3">
+            <h2 class="text-lg font-semibold text-gray-900 dark:text-white">{{ _("Existing Jellyfin Accounts") }}</h2>
             <p class="text-sm text-gray-600 dark:text-gray-400">
               {{ _("Make one invite for each Jellyfin account that has no Authentik login yet. Each member picks a username and password; their account is renamed to that username and keeps its watch history.") }}
             </p>
@@ -181,46 +271,6 @@
                 {{ _("Create Invites") }}
               </button>
             </form>
-          {% endif %}
-          {% if bulk %}
-            <div class="space-y-2">
-              <h3 class="text-sm font-semibold text-gray-900 dark:text-white">
-                {{ ngettext("%(num)d invite created", "%(num)d invites created", bulk|length) }}
-              </h3>
-              <textarea readonly
-                        rows="{{ [bulk|length, 10]|min }}"
-                        class="{{ input_class }} font-mono"
-                        onclick="this.select()">{% for item in bulk %}{{ item.username }},{{ invite_base }}/j/{{ item.code }}
-{% endfor %}</textarea>
-              <p class="text-xs text-gray-500 dark:text-gray-400">
-                {{ _("Username and invite link, one per line. Click to select all and copy.") }}
-              </p>
-            </div>
-          {% endif %}
-          {% if pending %}
-            <div class="space-y-2">
-              <h3 class="text-sm font-semibold text-gray-900 dark:text-white">{{ _("Unused invites for existing accounts") }}</h3>
-              <div class="overflow-x-auto rounded-lg border border-gray-200 dark:border-gray-700">
-                <table class="w-full text-sm text-left text-gray-700 dark:text-gray-300">
-                  <thead class="bg-gray-50 dark:bg-gray-700/50 text-xs uppercase">
-                    <tr>
-                      <th class="px-4 py-2">{{ _("Jellyfin account") }}</th>
-                      <th class="px-4 py-2">{{ _("Invite link") }}</th>
-                      <th class="px-4 py-2">{{ _("Expires") }}</th>
-                    </tr>
-                  </thead>
-                  <tbody>
-                    {% for invite in pending %}
-                      <tr class="border-t border-gray-200 dark:border-gray-700">
-                        <td class="px-4 py-2">{{ invite.link_user.username if invite.link_user else _("(account removed)") }}</td>
-                        <td class="px-4 py-2 font-mono break-all">{{ invite_base }}/j/{{ invite.code }}</td>
-                        <td class="px-4 py-2">{{ invite.expires.strftime("%Y-%m-%d") if invite.expires else _("Never") }}</td>
-                      </tr>
-                    {% endfor %}
-                  </tbody>
-                </table>
-              </div>
-            </div>
           {% endif %}
         </div>
       </div>

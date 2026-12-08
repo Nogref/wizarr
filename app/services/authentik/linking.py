@@ -1,20 +1,31 @@
-"""Invites that hand an existing Jellyfin account to its owner.
+"""Invites tied to an existing member.
 
-Used for the move to Authentik: Plex2Jellyfin (or an admin) made Jellyfin
-accounts with the members' watch history. Each member gets an invite linked
-to their account. On signup Wizarr makes their Authentik login and renames
-the old account to the username they chose.
+An invite's ``link_user`` is a Wizarr user row on one of two kinds of server:
+
+* A Jellyfin account (made by an admin or a migration tool): on signup
+  Wizarr renames that account to the username the member chooses, so its
+  watch history stays.
+* A Plex account: the invite is for a Plex member who moves to Jellyfin.
+  Their Plex username is filled in and locked, so the new Jellyfin (and
+  Authentik) account has the same name, and watch-sync tools such as
+  JellyPlex-Watched match the two accounts without a user mapping.
 """
 
 from __future__ import annotations
 
 from dataclasses import dataclass
 
-from sqlalchemy import or_
+from sqlalchemy import func, or_
 from werkzeug.datastructures import MultiDict
 
 from app.extensions import db
-from app.models import Invitation, MediaServer, User
+from app.models import AuthentikConfiguration, Identity, Invitation, MediaServer, User
+
+
+def _pending_links():
+    return db.session.query(Invitation.link_user_id).filter(
+        Invitation.link_user_id.isnot(None), Invitation.used.is_(False)
+    )
 
 
 def linkable_jellyfin_accounts(server_id: int | None = None) -> list[User]:
@@ -23,16 +34,13 @@ def linkable_jellyfin_accounts(server_id: int | None = None) -> list[User]:
     Leaves out admins, accounts that already have an Authentik login, and
     accounts that an unused invite already hands over.
     """
-    pending = db.session.query(Invitation.link_user_id).filter(
-        Invitation.link_user_id.isnot(None), Invitation.used.is_(False)
-    )
     query = (
         User.query.join(MediaServer, User.server_id == MediaServer.id)
         .filter(
             MediaServer.server_type == "jellyfin",
             User.authentik_user_pk.is_(None),
             or_(User.is_admin.is_(False), User.is_admin.is_(None)),
-            User.id.notin_(pending),
+            User.id.notin_(_pending_links()),
         )
         .order_by(MediaServer.name, User.username)
     )
@@ -58,6 +66,20 @@ class BulkInvite:
     code: str
 
 
+def _create(server_ids: list[int], account: User, expires: str) -> BulkInvite:
+    """A single-use invite tied to ``account``, with Authentik if turned on."""
+    from app.services.invites import create_invite
+
+    form = MultiDict(
+        [("server_ids", str(sid)) for sid in server_ids]
+        + [("expires", expires), ("link_user_id", str(account.id))]
+    )
+    if AuthentikConfiguration.active():
+        form["create_authentik_user"] = "true"
+    invite = create_invite(form)
+    return BulkInvite(username=account.username, code=invite.code)
+
+
 def create_linked_invites(
     server: MediaServer, expires: str = "month"
 ) -> list[BulkInvite]:
@@ -66,19 +88,101 @@ def create_linked_invites(
     Each invite creates an Authentik login, is single-use and keeps the
     member's current library access.
     """
-    from app.services.invites import create_invite
+    return [
+        _create([server.id], account, expires)
+        for account in linkable_jellyfin_accounts(server.id)
+    ]
 
-    made: list[BulkInvite] = []
-    for account in linkable_jellyfin_accounts(server.id):
-        invite = create_invite(
-            MultiDict(
-                {
-                    "server_ids": str(server.id),
-                    "expires": expires,
-                    "create_authentik_user": "true",
-                    "link_user_id": str(account.id),
-                }
-            )
+
+# ── Plex members moving to Jellyfin ─────────────────────────────────────────
+
+
+def plex_member(invitation: Invitation | None) -> User | None:
+    """The Plex account an invite is tied to, if any."""
+    link_id = getattr(invitation, "link_user_id", None)
+    if not isinstance(link_id, int):
+        return None
+    linked = db.session.get(User, link_id)
+    if linked is None or linked.server is None:
+        return None
+    return linked if linked.server.server_type == "plex" else None
+
+
+def locked_username(invitation: Invitation | None) -> str | None:
+    """The username an invitee must use: their Plex username, or None."""
+    member = plex_member(invitation)
+    return member.username if member and member.username else None
+
+
+def plex_members_to_invite(
+    plex_server_id: int | None = None, jellyfin_server_id: int | None = None
+) -> list[User]:
+    """Plex members who have no Jellyfin account and no unused invite yet.
+
+    A member has a Jellyfin account when a Jellyfin user with the same name
+    (any letter case) exists, on ``jellyfin_server_id`` or on any Jellyfin
+    server when it is None. Admins and accounts without a username are left
+    out.
+    """
+    jellyfin_names = db.session.query(func.lower(User.username)).join(
+        MediaServer, User.server_id == MediaServer.id
+    )
+    if jellyfin_server_id is None:
+        jellyfin_names = jellyfin_names.filter(MediaServer.server_type == "jellyfin")
+    else:
+        jellyfin_names = jellyfin_names.filter(User.server_id == jellyfin_server_id)
+
+    query = (
+        User.query.join(MediaServer, User.server_id == MediaServer.id)
+        .filter(
+            MediaServer.server_type == "plex",
+            or_(User.is_admin.is_(False), User.is_admin.is_(None)),
+            User.username.isnot(None),
+            User.username != "",
+            func.lower(User.username).notin_(jellyfin_names),
+            User.id.notin_(_pending_links()),
         )
-        made.append(BulkInvite(username=account.username, code=invite.code))
-    return made
+        .order_by(MediaServer.name, func.lower(User.username))
+    )
+    if plex_server_id is not None:
+        query = query.filter(User.server_id == plex_server_id)
+    return query.all()
+
+
+def create_plex_member_invites(
+    plex_server: MediaServer, jellyfin_server: MediaServer, expires: str = "month"
+) -> list[BulkInvite]:
+    """Make one Jellyfin invite for every Plex member without an account.
+
+    Each invite is single-use, locks the member's Plex username, and creates
+    an Authentik login when Authentik is turned on.
+    """
+    return [
+        _create([jellyfin_server.id], member, expires)
+        for member in plex_members_to_invite(plex_server.id, jellyfin_server.id)
+    ]
+
+
+def link_plex_identity(invitation: Invitation, username: str) -> None:
+    """Show the new accounts and the Plex account as one person in Wizarr."""
+    member = plex_member(invitation)
+    if member is None:
+        return
+    new_users = User.query.filter(
+        User.code == invitation.code,
+        func.lower(User.username) == username.lower(),
+        User.id != member.id,
+    ).all()
+    if not new_users:
+        return
+    if member.identity_id is None:
+        identity = Identity(
+            primary_email=member.email if member.email != "empty" else None,
+            primary_username=member.username,
+        )
+        db.session.add(identity)
+        db.session.flush()
+        member.identity_id = identity.id
+    for user in new_users:
+        user.identity_id = member.identity_id
+    db.session.commit()

@@ -176,12 +176,16 @@ def invite():
 
     # Authentik: the option and the Jellyfin accounts an invite can hand over
     from app.models import AuthentikConfiguration
-    from app.services.authentik.linking import linkable_jellyfin_accounts
+    from app.services.authentik.linking import (
+        linkable_jellyfin_accounts,
+        plex_members_to_invite,
+    )
 
     authentik_enabled = AuthentikConfiguration.active() is not None
     authentik_ctx = {
         "authentik_enabled": authentik_enabled,
         "linkable_accounts": linkable_jellyfin_accounts() if authentik_enabled else [],
+        "plex_members": plex_members_to_invite() if authentik_enabled else [],
     }
 
     if request.method == "POST":

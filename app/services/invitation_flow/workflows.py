@@ -71,11 +71,16 @@ def _create_join_form_template_data(
 ) -> dict[str, Any]:
     """Build the complete template context for form-based invite screens."""
     from app.forms.join import JoinForm
+    from app.services.authentik.linking import locked_username
     from app.services.server_name_resolver import resolve_invitation_server_name
 
     if form is None:
         form = JoinForm()
     form.code.data = invitation.code
+    # A Plex member keeps their Plex username on Jellyfin
+    locked = locked_username(invitation)
+    if locked:
+        form.username.data = locked
 
     primary_server = servers[0] if servers else None
     server_type = primary_server.server_type if primary_server else "jellyfin"
@@ -92,6 +97,7 @@ def _create_join_form_template_data(
         "gradient_end": colors["gradient_end"],
         "shadow_color": colors["shadow_color"],
         "show_form": bool(error) or bool(getattr(form, "errors", None)),
+        "locked_username": locked,
     }
     if error:
         context["error"] = error
@@ -218,14 +224,24 @@ class InvitationWorkflow(ABC):
         return successful, failed
 
     def _validate_join_form(
-        self, form_data: dict[str, Any]
+        self, form_data: dict[str, Any], *, locked_username: str | None = None
     ) -> tuple[bool, dict[str, Any], Any]:
-        """Validate submitted account data using the public join form rules."""
+        """Validate submitted account data using the public join form rules.
+
+        With ``locked_username`` (a Plex member's username) the submitted
+        username is replaced, and the length and character rules are skipped:
+        the name is Plex's, not the invitee's choice.
+        """
         from werkzeug.datastructures import MultiDict
+        from wtforms.validators import DataRequired
 
         from app.forms.join import JoinForm
 
+        if locked_username:
+            form_data = {**form_data, "username": locked_username}
         form = JoinForm(formdata=MultiDict(form_data))
+        if locked_username:
+            form.username.validators = [DataRequired()]
         if not form.validate():
             return False, form_data, form
 
@@ -304,7 +320,12 @@ class FormBasedWorkflow(InvitationWorkflow):
         form_data: dict[str, Any],
     ) -> InvitationResult:
         """Process form submission."""
-        form_valid, validated_data, form = self._validate_join_form(form_data)
+        from app.services.authentik.linking import link_plex_identity, locked_username
+
+        locked = locked_username(invitation)
+        form_valid, validated_data, form = self._validate_join_form(
+            form_data, locked_username=locked
+        )
         if not form_valid:
             return self._create_auth_error_result(
                 invitation,
@@ -376,7 +397,12 @@ class FormBasedWorkflow(InvitationWorkflow):
                 form.email.errors.append(_("An email address is required."))
             elif authentik_handler.username_taken(username):
                 form.username.errors.append(
-                    _("This username is already taken. Choose another username.")
+                    _(
+                        "An account with your Plex username exists already. "
+                        "Ask the server admin for help."
+                    )
+                    if locked
+                    else _("This username is already taken. Choose another username.")
                 )
             if form.email.errors or form.username.errors:
                 ldap_handler.remove_created_user()
@@ -418,6 +444,7 @@ class FormBasedWorkflow(InvitationWorkflow):
             authentik_handler.remove_created_user()
         else:
             authentik_handler.finish(form_data.get("username", ""))
+            link_plex_identity(invitation, form_data.get("username", ""))
 
         # Mark newly created users as LDAP users if LDAP user was created
         if successful and ldap_handler.should_create_ldap_user():

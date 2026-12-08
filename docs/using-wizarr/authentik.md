@@ -55,15 +55,33 @@ Then turn on **Create Authentik login** when you create an invite.
 
 ## Moving existing members
 
-If Jellyfin already has accounts for your members (for example made by
-Plex2Jellyfin, with their watch history), hand each account over with an
-invite:
+### Plex members
 
+For members who use Plex and need a Jellyfin account, make invites tied to
+their Plex accounts:
+
+* **All at once**: Settings → Authentik → Plex Members → Create Invites. Wizarr
+  makes one single-use Jellyfin invite for every Plex member who has no
+  Jellyfin account (an account with the same name) and no invite yet, and lists
+  the usernames with their links.
 * **One at a time**: when creating an invite, select only the Jellyfin server
-  and pick the account under **Existing Jellyfin account**.
-* **All at once**: Settings → Authentik → Existing Jellyfin Members → Create
-  Invites. Wizarr makes one single-use invite for every account without a
-  login, and lists the usernames with their links.
+  and pick the member under **Existing member → Plex member**.
+
+The invite page fills in the member's Plex username and locks it. Their
+Jellyfin account and Authentik login get that same name, and Wizarr shows the
+Plex and Jellyfin accounts as one person. Because the names match, watch-sync
+tools such as JellyPlex-Watched pair the accounts by themselves: no user
+mapping is needed.
+
+### Existing Jellyfin accounts
+
+If Jellyfin already has accounts for your members (for example made by hand,
+with their watch history), hand each account over with an invite:
+
+* **All at once**: Settings → Authentik → Existing Jellyfin Accounts → Create
+  Invites.
+* **One at a time**: pick the account under **Existing member → Existing
+  Jellyfin account** when creating an invite.
 
 When the member signs up, Wizarr renames their Jellyfin account to the
 username they choose. The account keeps its ID, so its watch history,

@@ -4,7 +4,7 @@ import secrets
 import string
 from typing import Any
 
-from sqlalchemy import and_, or_  # type: ignore
+from sqlalchemy import and_, func, or_  # type: ignore
 
 from app.extensions import db
 from app.models import (
@@ -66,29 +66,42 @@ def _get_form_list(form: Any, key: str) -> list[str]:
     return []
 
 
-def _linked_jellyfin_user(raw_id: Any, servers: list[MediaServer]) -> User | None:
-    """Check the "existing Jellyfin account" choice of a new invite.
+def _linked_member(raw_id: Any, servers: list[MediaServer]) -> User | None:
+    """Check the "existing member" choice of a new invite.
 
-    The account must be on a selected Jellyfin server, the invite must not
-    include Plex (the person already has Plex), and no other unused invite
-    may hand over the same account.
+    Either an existing Jellyfin account, which must be on a selected Jellyfin
+    server, or a Plex member, who must not already have a Jellyfin account of
+    that name on a selected server. Such an invite cannot include Plex (the
+    person already has Plex), and only one unused invite may name a member.
     """
     if not raw_id or not str(raw_id).isdigit():
         return None
     linked = db.session.get(User, int(raw_id))
-    if linked is None:
-        raise ValueError("The selected Jellyfin account no longer exists.")
-    if linked.server_id not in {s.id for s in servers if s.server_type == "jellyfin"}:
+    if linked is None or linked.server is None:
+        raise ValueError("The selected account no longer exists.")
+    if any(s.server_type == "plex" for s in servers):
+        raise ValueError("An invite for an existing member cannot include Plex.")
+
+    jellyfin_servers = [s for s in servers if s.server_type == "jellyfin"]
+    if linked.server.server_type == "plex":
+        if not jellyfin_servers:
+            raise ValueError("An invite for a Plex member needs a Jellyfin server.")
+        taken = User.query.filter(
+            User.server_id.in_([s.id for s in jellyfin_servers]),
+            func.lower(User.username) == (linked.username or "").lower(),
+        ).first()
+        if taken:
+            raise ValueError(
+                f"Jellyfin already has an account named {linked.username}. "
+                "Choose it as the existing Jellyfin account instead."
+            )
+    elif linked.server_id not in {s.id for s in jellyfin_servers}:
         raise ValueError(
             "The existing Jellyfin account must be on a Jellyfin server "
             "selected for this invite."
         )
-    if any(s.server_type == "plex" for s in servers):
-        raise ValueError(
-            "An invite for an existing Jellyfin account cannot include Plex."
-        )
     if Invitation.query.filter_by(link_user_id=linked.id, used=False).first():
-        raise ValueError("An unused invite for this Jellyfin account exists already.")
+        raise ValueError("An unused invite for this member exists already.")
     return linked
 
 
@@ -157,7 +170,7 @@ def create_invite(form: Any) -> Invitation:
             "untouched to grant access to all enabled libraries."
         )
 
-    link_user = _linked_jellyfin_user(form.get("link_user_id"), servers)
+    link_user = _linked_member(form.get("link_user_id"), servers)
 
     # Only a Plex share can carry these filters.
     restrictions = (

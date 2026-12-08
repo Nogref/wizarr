@@ -598,10 +598,11 @@ def _authentik_page(
     form, config, *, groups_error: str | None = None, bulk=None, notice=None
 ):
     """Render the Authentik page with its group choices and member lists."""
-    from app.forms.authentik import LinkedInvitesForm
+    from app.forms.authentik import LinkedInvitesForm, PlexMemberInvitesForm
     from app.services.authentik.linking import (
         linkable_jellyfin_accounts,
         pending_linked_invites,
+        plex_members_to_invite,
     )
 
     jellyfin_servers = (
@@ -609,15 +610,25 @@ def _authentik_page(
         .order_by(MediaServer.name)
         .all()
     )
+    plex_servers = (
+        MediaServer.query.filter_by(server_type="plex").order_by(MediaServer.name).all()
+    )
     bulk_form = LinkedInvitesForm(formdata=None)
     bulk_form.server_id.choices = [(s.id, s.name) for s in jellyfin_servers]
-    linkable = linkable_jellyfin_accounts() if config and config.enabled else []
+    plex_form = PlexMemberInvitesForm(formdata=None)
+    plex_form.plex_server_id.choices = [(s.id, s.name) for s in plex_servers]
+    plex_form.jellyfin_server_id.choices = [(s.id, s.name) for s in jellyfin_servers]
+    enabled = bool(config and config.enabled)
+    linkable = linkable_jellyfin_accounts() if enabled else []
+    plex_members = plex_members_to_invite() if enabled else []
     return render_template(
         "settings/authentik.html",
         form=form,
         config=config,
         groups_error=groups_error,
         bulk_form=bulk_form,
+        plex_form=plex_form,
+        plex_members=plex_members,
         linkable=linkable,
         pending=pending_linked_invites(),
         bulk=bulk,
@@ -787,3 +798,57 @@ def create_linked_invites():
     return _authentik_page(
         form, config, groups_error=groups_error, bulk=made, notice=notice
     )
+
+
+@settings_bp.route("/authentik/plex-member-invites", methods=["POST"])
+@login_required
+def create_plex_member_invites():
+    """Make one Jellyfin invite per Plex member, keeping their usernames."""
+    from app.forms.authentik import AuthentikSettingsForm
+    from app.models import AuthentikConfiguration
+    from app.services.authentik.linking import (
+        create_plex_member_invites as make_invites,
+    )
+
+    config = AuthentikConfiguration.active()
+    form = AuthentikSettingsForm(formdata=None, obj=config)
+    if config:
+        form.group_pks.data = [str(pk) for pk in (config.group_pks or [])]
+    groups_error = _load_authentik_groups(form, config)
+
+    def page(notice=None, bulk=None):
+        return _authentik_page(
+            form, config, groups_error=groups_error, notice=notice, bulk=bulk
+        )
+
+    if not config:
+        return page(notice=("error", _("Turn on Authentik first.")))
+    plex = db.session.get(MediaServer, request.form.get("plex_server_id", type=int))
+    jellyfin = db.session.get(
+        MediaServer, request.form.get("jellyfin_server_id", type=int)
+    )
+    if not plex or plex.server_type != "plex":
+        return page(notice=("error", _("Choose a Plex server.")))
+    if not jellyfin or jellyfin.server_type != "jellyfin":
+        return page(notice=("error", _("Choose a Jellyfin server.")))
+
+    expires = request.form.get("expires", "month")
+    if expires not in ("week", "month", "never"):
+        expires = "month"
+    try:
+        made = make_invites(plex, jellyfin, expires)
+    except ValueError as exc:
+        db.session.rollback()
+        return page(notice=("error", str(exc)))
+
+    logging.info(
+        "Created %d Jellyfin invites for Plex members of %s", len(made), plex.name
+    )
+    if not made:
+        return page(
+            notice=(
+                "info",
+                _("Every Plex member already has a Jellyfin account or an invite."),
+            )
+        )
+    return page(bulk=made)
