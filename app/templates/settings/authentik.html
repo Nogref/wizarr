@@ -270,6 +270,18 @@
                               {% if member.email and member.email != "empty" %}
                                 <span class="block text-xs text-gray-500 dark:text-gray-400">{{ member.email }}</span>
                               {% endif %}
+                              {% set match = logins.get(member.id) %}
+                              {% if match and match.login and match.login.username|lower == member.username|lower %}
+                                <span class="block text-xs text-blue-700 dark:text-blue-300">{{ _("Keeps their Authentik login") }}</span>
+                              {% elif match and match.login %}
+                                <span class="block text-xs text-yellow-700 dark:text-yellow-300">
+                                  {{ _("Keeps their Authentik login %(name)s, so the Jellyfin name won't match Plex: add a JellyPlex-Watched user mapping.", name=match.login.username) }}
+                                </span>
+                              {% elif match and match.ambiguous %}
+                                <span class="block text-xs text-yellow-700 dark:text-yellow-300">
+                                  {{ _("Several Authentik logins match. Link the right accounts as one person on the Users page first.") }}
+                                </span>
+                              {% endif %}
                             </label>
                           </td>
                           <td class="px-4 py-2 text-right text-xs text-gray-500 dark:text-gray-400">{{ member.server.name }}</td>

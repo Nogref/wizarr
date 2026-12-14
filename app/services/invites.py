@@ -69,10 +69,19 @@ def _get_form_list(form: Any, key: str) -> list[str]:
 def _linked_member(raw_id: Any, servers: list[MediaServer]) -> User | None:
     """Check the "existing member" choice of a new invite.
 
-    Either an existing Jellyfin account, which must be on a selected Jellyfin
-    server, or a Plex member, who must not already have a Jellyfin account of
-    that name on a selected server. Such an invite cannot include Plex (the
-    person already has Plex), and only one unused invite may name a member.
+    The member is one of:
+
+    * an existing Jellyfin account on a selected Jellyfin server, which the
+      invite hands over (renames);
+    * a Plex member, whose Plex username the new accounts get;
+    * any account of someone with an Authentik login, whose login the new
+      accounts share.
+
+    A member with an Authentik login always keeps it: the new accounts get
+    the login's username (see app/services/authentik/logins.py). That name
+    must be free on every selected server, the invite cannot include Plex
+    (the person has Plex already), and only one open invite may name a
+    member.
     """
     if not raw_id or not str(raw_id).isdigit():
         return None
@@ -82,25 +91,44 @@ def _linked_member(raw_id: Any, servers: list[MediaServer]) -> User | None:
     if any(s.server_type == "plex" for s in servers):
         raise ValueError("An invite for an existing member cannot include Plex.")
 
-    jellyfin_servers = [s for s in servers if s.server_type == "jellyfin"]
-    if linked.server.server_type == "plex":
-        if not jellyfin_servers:
-            raise ValueError("An invite for a Plex member needs a Jellyfin server.")
-        taken = User.query.filter(
-            User.server_id.in_([s.id for s in jellyfin_servers]),
-            func.lower(User.username) == (linked.username or "").lower(),
-        ).first()
-        if taken:
-            raise ValueError(
-                f"Jellyfin already has an account named {linked.username}. "
-                "Choose it as the existing Jellyfin account instead."
-            )
-    elif linked.server_id not in {s.id for s in jellyfin_servers}:
+    from app.services.authentik.linking import open_invite_clause
+    from app.services.authentik.logins import login_of
+
+    login = login_of(linked)
+    is_plex = linked.server.server_type == "plex"
+    # An account that already has a login is not handed over again
+    handover = (
+        linked.server.server_type == "jellyfin"
+        and linked.server_id in {s.id for s in servers}
+        and not linked.authentik_user_pk
+    )
+    if not (is_plex or handover or login):
         raise ValueError(
             "The existing Jellyfin account must be on a Jellyfin server "
             "selected for this invite."
         )
-    from app.services.authentik.linking import open_invite_clause
+
+    # The name the new accounts get; a handover without a login lets the
+    # member choose it.
+    name = login.username if login else (linked.username if is_plex else None)
+    if name:
+        for server in servers:
+            if handover and server.id == linked.server_id:
+                continue  # the handed-over account itself
+            taken = User.query.filter(
+                User.server_id == server.id,
+                func.lower(User.username) == name.lower(),
+            ).first()
+            if taken is None:
+                continue
+            if login and taken.authentik_user_pk == login.pk:
+                raise ValueError(f"{name} already has an account on {server.name}.")
+            if is_plex and not login and server.server_type == "jellyfin":
+                raise ValueError(
+                    f"Jellyfin already has an account named {name}. "
+                    "Choose it as the existing Jellyfin account instead."
+                )
+            raise ValueError(f"{server.name} already has an account named {name}.")
 
     if Invitation.query.filter(
         Invitation.link_user_id == linked.id, open_invite_clause()

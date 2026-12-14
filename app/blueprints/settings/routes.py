@@ -612,6 +612,7 @@ def _authentik_page(
     from app.models import WizardBundle
     from app.services.authentik.linking import (
         linkable_jellyfin_accounts,
+        member_logins,
         pending_linked_invites,
         plex_members_to_invite,
     )
@@ -634,6 +635,8 @@ def _authentik_page(
     enabled = bool(config and config.enabled)
     linkable = linkable_jellyfin_accounts() if enabled else []
     plex_members = plex_members_to_invite() if enabled else []
+    # Members who already have an Authentik login keep it (and its name)
+    logins = member_logins(plex_members)
     return render_template(
         "settings/authentik.html",
         form=form,
@@ -644,6 +647,7 @@ def _authentik_page(
         bundles=bundles,
         plex_members=plex_members,
         linkable=linkable,
+        logins=logins,
         pending=pending_linked_invites(),
         bulk=bulk,
         notice=notice,

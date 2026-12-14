@@ -12,6 +12,11 @@ The order of a signup with Authentik turned on:
    Authentik user, so that the invitee can try again with the same name.
 5. ``finish()`` stores the Authentik pk on the new Wizarr users and switches
    their Jellyfin accounts to the Jellyfin LDAP plugin's login.
+
+For an invite tied to a member who already has a login (see ``logins.py``),
+``use_existing()`` replaces steps 1 and 2: it checks that the login still
+exists and makes no user. Step 4 never deletes such a login, and ``finish()``
+turns it back on if it was off.
 """
 
 from __future__ import annotations
@@ -38,6 +43,9 @@ class InvitationAuthentikHandler:
         self.config = AuthentikConfiguration.active()
         # The pk of the user that create_user() made with this handler.
         self.created_pk: int | None = None
+        # The existing login that use_existing() checked, as Authentik has it
+        self.reused_pk: int | None = None
+        self.reused_user: dict = {}
 
     def should_create_user(self) -> bool:
         return bool(self.config and self.invitation.create_authentik_user)
@@ -100,6 +108,53 @@ class InvitationAuthentikHandler:
         )
         return True, str(pk)
 
+    def use_existing(self, pk: int, servers) -> tuple[str, str]:
+        """Check an existing login for reuse by this signup.
+
+        Returns ``("ok", "")``; ``("gone", details)`` when Authentik no
+        longer has the user (Wizarr then forgets the pk, so the next try
+        makes a new login); or ``("error", details)``. The details are for
+        the admin log.
+        """
+        if not self.config:
+            return "error", "Authentik is turned off"
+        client = self._client()
+        try:
+            user = client.get_user(pk)
+        except AuthentikError as exc:
+            return "error", str(exc)
+        if user is None:
+            User.query.filter(User.authentik_user_pk == pk).update(
+                {"authentik_user_pk": None}, synchronize_session=False
+            )
+            db.session.commit()
+            return "gone", f"Authentik user {pk} no longer exists"
+
+        # A reused login signs in to Jellyfin through LDAP only, so the
+        # plugin must be there before any account is made.
+        if self.config.jellyfin_ldap_login:
+            from app.services.media.service import get_client_for_media_server
+
+            provider = self.config.jellyfin_auth_provider
+            for server in servers:
+                if server.server_type != "jellyfin":
+                    continue
+                try:
+                    providers = jellyfin_auth_providers(
+                        get_client_for_media_server(server)
+                    )
+                except Exception as exc:
+                    return "error", f"Cannot check {server.name}'s providers: {exc}"
+                if provider not in providers:
+                    return "error", (
+                        f"{server.name} has no authentication provider {provider}; "
+                        "install the Jellyfin LDAP-Auth plugin before reusing a login"
+                    )
+
+        self.reused_pk = pk
+        self.reused_user = user
+        return "ok", ""
+
     def remove_created_user(self) -> bool:
         """Delete the user that create_user() made with this handler.
 
@@ -127,7 +182,8 @@ class InvitationAuthentikHandler:
         ``username`` and switches their Jellyfin accounts to LDAP login.
         Returns warnings for the admin log; the signup has succeeded anyway.
         """
-        if self.created_pk is None or not self.config:
+        pk = self.created_pk if self.created_pk is not None else self.reused_pk
+        if pk is None or not self.config:
             return []
         users = User.query.filter(
             User.code == self.invitation.code,
@@ -135,7 +191,7 @@ class InvitationAuthentikHandler:
         ).all()
         warnings: list[str] = []
         for user in users:
-            user.authentik_user_pk = self.created_pk
+            user.authentik_user_pk = pk
             if (
                 self.config.jellyfin_ldap_login
                 and user.server
@@ -151,6 +207,12 @@ class InvitationAuthentikHandler:
                         f"{user.server.name} to LDAP login: {exc}"
                     )
         db.session.commit()
+        if self.reused_pk is not None and self.reused_user.get("is_active") is False:
+            # The invite gives the member access again
+            try:
+                self._client().set_active(pk, True)
+            except AuthentikError as exc:
+                warnings.append(f"Could not turn Authentik user {pk} back on: {exc}")
         for warning in warnings:
             logger.warning(warning)
         return warnings

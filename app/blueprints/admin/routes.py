@@ -174,18 +174,23 @@ def invite():
     ldap_config = LDAPConfiguration.query.first()
     ldap_enabled = ldap_config and ldap_config.enabled
 
-    # Authentik: the option and the Jellyfin accounts an invite can hand over
+    # Authentik: the option, and the existing members an invite can name
     from app.models import AuthentikConfiguration
     from app.services.authentik.linking import (
         linkable_jellyfin_accounts,
-        plex_members_to_invite,
+        login_members,
+        member_logins,
+        plex_members_for_invites,
     )
 
     authentik_enabled = AuthentikConfiguration.active() is not None
+    plex_members = plex_members_for_invites() if authentik_enabled else []
     authentik_ctx = {
         "authentik_enabled": authentik_enabled,
         "linkable_accounts": linkable_jellyfin_accounts() if authentik_enabled else [],
-        "plex_members": plex_members_to_invite() if authentik_enabled else [],
+        "plex_members": plex_members,
+        "plex_member_logins": member_logins(plex_members),
+        "login_members": login_members() if authentik_enabled else [],
     }
 
     if request.method == "POST":

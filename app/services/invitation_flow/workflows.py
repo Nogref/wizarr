@@ -3,6 +3,7 @@ Simple workflow implementations for invitation flows.
 """
 
 import logging
+import secrets
 from abc import ABC, abstractmethod
 from typing import Any
 
@@ -71,14 +72,15 @@ def _create_join_form_template_data(
 ) -> dict[str, Any]:
     """Build the complete template context for form-based invite screens."""
     from app.forms.join import JoinForm
-    from app.services.authentik.linking import locked_username
+    from app.services.authentik.logins import signup_plan
     from app.services.server_name_resolver import resolve_invitation_server_name
 
     if form is None:
         form = JoinForm()
     form.code.data = invitation.code
-    # A Plex member keeps their Plex username on Jellyfin
-    locked = locked_username(invitation)
+    # A member keeps the name of their Authentik login, or their Plex name
+    plan = signup_plan(invitation)
+    locked = plan.username
     if locked:
         form.username.data = locked
 
@@ -98,6 +100,8 @@ def _create_join_form_template_data(
         "shadow_color": colors["shadow_color"],
         "show_form": bool(error) or bool(getattr(form, "errors", None)),
         "locked_username": locked,
+        "existing_login": plan.login.username if plan.login else None,
+        "hide_credentials": plan.hides_credentials,
     }
     if error:
         context["error"] = error
@@ -228,9 +232,9 @@ class InvitationWorkflow(ABC):
     ) -> tuple[bool, dict[str, Any], Any]:
         """Validate submitted account data using the public join form rules.
 
-        With ``locked_username`` (a Plex member's username) the submitted
-        username is replaced, and the length and character rules are skipped:
-        the name is Plex's, not the invitee's choice.
+        With ``locked_username`` (the member's login or Plex username) the
+        submitted username is replaced, and the length and character rules
+        are skipped: the name is not the invitee's choice.
         """
         from werkzeug.datastructures import MultiDict
         from wtforms.validators import DataRequired
@@ -320,9 +324,47 @@ class FormBasedWorkflow(InvitationWorkflow):
         form_data: dict[str, Any],
     ) -> InvitationResult:
         """Process form submission."""
-        from app.services.authentik.linking import link_plex_identity, locked_username
+        from app.services.authentik.linking import link_member_identity
+        from app.services.authentik.logins import signup_plan
+        from app.services.authentik.signup import InvitationAuthentikHandler
 
-        locked = locked_username(invitation)
+        authentik_handler = InvitationAuthentikHandler(invitation)
+        plan = signup_plan(invitation)
+        if plan.login is not None:
+            # The member keeps their Authentik login: check it is still there
+            state, details = authentik_handler.use_existing(plan.login.pk, servers)
+            if state == "gone":
+                self.logger.warning("Invitation %s: %s", invitation.code, details)
+                plan = signup_plan(invitation)  # a new login, with a password
+            elif state == "error":
+                self.logger.error(
+                    "Authentik login %s cannot be reused for invitation %s: %s",
+                    plan.login.pk,
+                    invitation.code,
+                    details,
+                )
+                return self._create_auth_error_result(
+                    invitation,
+                    servers,
+                    _(
+                        "Your account could not be created. "
+                        "Contact the server administrator."
+                    ),
+                )
+        locked = plan.username
+        if authentik_handler.reused_pk is not None and plan.login is not None:
+            locked = authentik_handler.reused_user.get("username") or locked
+            if plan.hides_credentials:
+                # The member signs in with their Authentik password. The new
+                # accounts get a random one that nobody uses.
+                random_password = secrets.token_urlsafe(24) + "aA1"
+                form_data = {
+                    **form_data,
+                    "email": authentik_handler.reused_user.get("email")
+                    or plan.login.email,
+                    "password": random_password,
+                    "confirm_password": random_password,
+                }
         form_valid, validated_data, form = self._validate_join_form(
             form_data, locked_username=locked
         )
@@ -385,12 +427,11 @@ class FormBasedWorkflow(InvitationWorkflow):
                     ),
                 )
 
-        # Create the Authentik login if configured
-        from app.services.authentik.signup import InvitationAuthentikHandler
-
-        authentik_handler = InvitationAuthentikHandler(invitation)
-
-        if authentik_handler.should_create_user():
+        # Create the Authentik login if configured (and not reused)
+        if (
+            authentik_handler.reused_pk is None
+            and authentik_handler.should_create_user()
+        ):
             username = form_data.get("username", "")
             email = form_data.get("email", "")
             if not email:
@@ -444,7 +485,7 @@ class FormBasedWorkflow(InvitationWorkflow):
             authentik_handler.remove_created_user()
         else:
             authentik_handler.finish(form_data.get("username", ""))
-            link_plex_identity(invitation, form_data.get("username", ""))
+            link_member_identity(invitation, form_data.get("username", ""))
 
         # Mark newly created users as LDAP users if LDAP user was created
         if successful and ldap_handler.should_create_ldap_user():

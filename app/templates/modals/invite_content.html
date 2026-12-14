@@ -252,15 +252,24 @@
               <p class="text-xs text-gray-500 dark:text-gray-400">
                 {{ _("The invitee's username and password become an Authentik login. Jellyfin accounts sign in through LDAP; Audiobookshelf accounts get the same username and email, so Audiobookshelf's Authentik (OpenID) sign-in finds them.") }}
               </p>
-              {% if linkable_accounts or plex_members %}
+              {% if linkable_accounts or plex_members or login_members %}
                 <div>
                   <label for="link_user_id" class="{{ label_class }}">{{ _("Existing member") }}</label>
                   <select id="link_user_id" name="link_user_id" class="{{ field_class }}">
                     <option value="">{{ _("None: a new person") }}</option>
+                    {% if login_members %}
+                      <optgroup label="{{ _('Has an Authentik login: adds these servers to it') }}">
+                        {% for person in login_members %}
+                          <option value="{{ person.account.id }}">{{ person.username }} ({{ person.server_names|join(", ") }})</option>
+                        {% endfor %}
+                      </optgroup>
+                    {% endif %}
                     {% if plex_members %}
                       <optgroup label="{{ _('Plex member: keeps their Plex username') }}">
                         {% for member in plex_members %}
-                          <option value="{{ member.id }}">{{ member.username }} ({{ member.server.name }})</option>
+                          {% set match = plex_member_logins.get(member.id) %}
+                          {% set login_note = (" → " ~ _("login") ~ " " ~ match.login.username) if match and match.login else "" %}
+                          <option value="{{ member.id }}">{{ member.username }} ({{ member.server.name }}){{ login_note }}</option>
                         {% endfor %}
                       </optgroup>
                     {% endif %}
@@ -273,7 +282,7 @@
                     {% endif %}
                   </select>
                   <p class="mt-1 text-xs text-gray-500 dark:text-gray-400">
-                    {{ _("For someone already on your server. Select only the Jellyfin server, not Plex. The invite becomes single-use.") }}
+                    {{ _("For someone already on your server. Don't select Plex. Someone who already has an Authentik login keeps it: the new accounts get its username and the invite page asks for no password. The invite becomes single-use.") }}
                   </p>
                 </div>
               {% endif %}

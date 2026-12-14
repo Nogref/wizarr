@@ -176,6 +176,17 @@ class AuthentikClient:
             page = next_page
         return sorted(groups, key=lambda g: g["name"].lower())
 
+    def get_user(self, user_pk: int) -> dict | None:
+        """The user with this pk, or None if Authentik has no such user."""
+        try:
+            return self._request(
+                "GET", f"/core/users/{user_pk}/", "look up a user"
+            ).json()
+        except AuthentikError as exc:
+            if exc.status == 404:
+                return None
+            raise
+
     def find_user(self, username: str) -> dict | None:
         """The user with exactly this username (any letter case), or None."""
         body = self._request(

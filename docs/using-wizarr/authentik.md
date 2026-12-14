@@ -100,14 +100,16 @@ their Plex accounts:
   bundle (Automatic, or one of your bundles), and click Create Invites.
   Wizarr makes one single-use invite per member and lists the usernames with
   their links.
-* **One at a time**: when creating an invite, select only the Jellyfin server
-  and pick the member under **Existing member → Plex member**.
+* **One at a time**: when creating an invite, select Jellyfin and/or
+  Audiobookshelf (not Plex) and pick the member under **Existing member →
+  Plex member**.
 
-The invite page fills in the member's Plex username and locks it. Their
-Jellyfin account and Authentik login get that same name, and Wizarr shows the
-Plex and Jellyfin accounts as one person. Because the names match, watch-sync
+The invite page fills in the member's Plex username and locks it. Their new
+accounts and Authentik login get that same name, and Wizarr shows the Plex
+account and the new ones as one person. Because the names match, watch-sync
 tools such as JellyPlex-Watched pair the accounts by themselves: no user
-mapping is needed.
+mapping is needed. To keep it that way, invite Plex members to Audiobookshelf
+with **Existing member → Plex member** too, rather than with a plain invite.
 
 ### Existing Jellyfin accounts
 
@@ -122,6 +124,37 @@ with their watch history), hand each account over with an invite:
 When the member signs up, Wizarr renames their Jellyfin account to the
 username they choose. The account keeps its ID, so its watch history,
 settings and library access stay.
+
+### One Authentik login per person
+
+A member who already has an Authentik login from an earlier invite keeps it.
+This works in any order: Audiobookshelf first and Jellyfin later, or the
+other way round. An invite tied to such a member (as a Plex member, an
+existing Jellyfin account, or under **Existing member → Has an Authentik
+login**, which adds the invite's servers to the login):
+
+* makes no second login: the new accounts share the existing one;
+* gives the new accounts the login's username, even when it differs from the
+  Plex username, because Jellyfin's LDAP sign-in needs the same name. Settings
+  → Authentik → Plex Members marks such members; add a user mapping for them
+  in JellyPlex-Watched;
+* shows no email or password fields on the invite page. The member signs in
+  with the password they already have, and nobody holding the link can
+  change it. Only when the invite includes Jellyfin and "Switch Jellyfin
+  accounts to LDAP login" is off does the page ask for a password, for the
+  new accounts alone;
+* turns the login back on if it was turned off.
+
+Reusing a login for Jellyfin needs the LDAP plugin on that Jellyfin server;
+without it the signup stops with an error for the admin log, so nobody gets
+an account they cannot sign in to.
+
+Wizarr finds a member's login from its own records: the member's account,
+accounts linked to them as one person (Users page), the same email address,
+or the same username, in that order. If two different logins match, Wizarr
+reuses neither: link the right accounts on the Users page first. A plain
+invite (no existing member chosen) still makes a new login and refuses a
+username that Authentik already has.
 
 ### Expired invites
 

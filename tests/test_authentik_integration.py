@@ -128,6 +128,8 @@ class FakeAuthentik:
             pk = int(match.group(1))
             if pk not in self.users:
                 return FakeResponse(404, {"detail": "Not found."})
+            if method == "GET" and not match.group(2):
+                return FakeResponse(200, self.users[pk])
             if match.group(2):
                 if self.fail_set_password:
                     return FakeResponse(400, {"password": ["Password is too common."]})
