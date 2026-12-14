@@ -2,8 +2,9 @@
 
 Wizarr can create each invitee's login in [Authentik](https://goauthentik.io).
 Jellyfin then signs people in through the Jellyfin LDAP plugin, which reads
-Authentik's LDAP outpost. Wizarr uses Authentik's API for this, because the
-LDAP outpost cannot create users.
+Authentik's LDAP outpost. Audiobookshelf signs them in through Authentik with
+OpenID Connect. Wizarr uses Authentik's API for this, because the LDAP outpost
+cannot create users.
 
 ## What happens on signup
 
@@ -11,14 +12,27 @@ LDAP outpost cannot create users.
    signs in with Plex for a Plex + Jellyfin invite).
 2. Wizarr creates the Authentik user, sets the password and adds the user to
    the groups you chose.
-3. Wizarr makes the Jellyfin account as usual and sets its authentication
-   provider to the LDAP plugin, so it signs in with the Authentik password.
-4. If the Jellyfin account cannot be made, Wizarr deletes the Authentik user
-   again, so the invitee can retry with the same username.
+3. Wizarr makes the accounts on the invite's servers as usual, with the same
+   username, email and password:
+   * **Jellyfin**: Wizarr sets the account's authentication provider to the
+     LDAP plugin, so it signs in with the Authentik password. Wizarr does this
+     only when Jellyfin lists the plugin's provider; otherwise the account
+     keeps its Jellyfin password and Wizarr logs a warning.
+   * **Audiobookshelf**: nothing is switched. Audiobookshelf's OpenID sign-in
+     finds the account by its username on the first Authentik sign-in (see
+     below).
+4. If no account can be made, Wizarr deletes the Authentik user again, so
+   the invitee can retry with the same username.
 
-When you delete a user in Wizarr, or their access expires, Wizarr turns their
-Authentik user off (it does not delete it). Turning a user back on in Wizarr
-turns the Authentik user back on.
+This works for invites with only Jellyfin, only Audiobookshelf, both, or Plex
+plus either of them (the Plex sign-in supplies the username and email).
+
+When the last Wizarr account of a person goes (you delete it, their access
+expires, or a user sync finds that it was removed on the media server), Wizarr
+turns their Authentik user off (it does not delete it). Turning a user back on
+in Wizarr turns the Authentik user back on. A turned-off Authentik user keeps
+its username, so a new invite cannot reuse that name until you delete the
+user in Authentik.
 
 ## Setup
 
@@ -42,6 +56,25 @@ turns the Authentik user back on.
 * Turning off "Enable User Creation" is fine: Wizarr creates the Jellyfin
   accounts.
 
+**Test Connection** in Settings → Authentik also checks that every Jellyfin
+server lists the LDAP plugin's sign-in provider, and warns about any that
+does not.
+
+### Audiobookshelf
+
+1. In Authentik, create an OAuth2/OpenID provider and an application for
+   Audiobookshelf (Authentik's integration guide for Audiobookshelf lists the
+   redirect URIs). Bind the application to the group Wizarr adds users to, if
+   you limit who may use it.
+2. In Audiobookshelf → Settings → Authentication, turn on OpenID Connect with
+   that provider and set **Match existing users by** to **username**.
+   Leave **Auto Register** off: Wizarr makes the accounts.
+3. Test an Authentik sign-in before you turn off Audiobookshelf's password
+   login.
+
+On the first Authentik sign-in, Audiobookshelf links the account that Wizarr
+made, because the usernames match.
+
 ### Wizarr
 
 Settings → Authentik:
@@ -63,7 +96,8 @@ their Plex accounts:
 * **Several at once**: Settings → Authentik → Plex Members lists every Plex
   member who has no Jellyfin account (an account with the same name) and no
   invite yet. Tick the members you want (or Select all; the filter box helps
-  with long lists), choose the Jellyfin server and click Create Invites.
+  with long lists), choose the Jellyfin server, the expiry and the wizard
+  bundle (Automatic, or one of your bundles), and click Create Invites.
   Wizarr makes one single-use invite per member and lists the usernames with
   their links.
 * **One at a time**: when creating an invite, select only the Jellyfin server
@@ -88,3 +122,8 @@ with their watch history), hand each account over with an invite:
 When the member signs up, Wizarr renames their Jellyfin account to the
 username they choose. The account keeps its ID, so its watch history,
 settings and library access stay.
+
+### Expired invites
+
+An invite for an existing member that expires unused no longer counts: the
+member appears in the lists again, and you can make a new invite for them.

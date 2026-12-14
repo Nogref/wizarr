@@ -250,7 +250,7 @@
               <h2 class="mb-4 text-base font-semibold text-gray-800 dark:text-gray-200">{{ _("Authentik") }}</h2>
               {{ toggle("create_authentik_user", "create_authentik_user", _("Create Authentik login"), true) }}
               <p class="text-xs text-gray-500 dark:text-gray-400">
-                {{ _("The invitee's username and password become an Authentik login, and their Jellyfin account signs in through LDAP.") }}
+                {{ _("The invitee's username and password become an Authentik login. Jellyfin accounts sign in through LDAP; Audiobookshelf accounts get the same username and email, so Audiobookshelf's Authentik (OpenID) sign-in finds them.") }}
               </p>
               {% if linkable_accounts or plex_members %}
                 <div>

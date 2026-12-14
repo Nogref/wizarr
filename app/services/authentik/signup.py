@@ -156,14 +156,41 @@ class InvitationAuthentikHandler:
         return warnings
 
 
+class MissingAuthProviderError(Exception):
+    """Jellyfin does not have the auth provider that Wizarr would switch to."""
+
+
+def jellyfin_auth_providers(client) -> set[str]:
+    """The ids of the auth providers this Jellyfin server has turned on.
+
+    Jellyfin answers ``GET /Auth/Providers`` with ``[{"Name", "Id"}]``; the
+    id is the provider's full type name, as in a user's policy.
+    """
+    providers = client.get("/Auth/Providers").json() or []
+    return {str(p.get("Id")) for p in providers if isinstance(p, dict)}
+
+
 def switch_jellyfin_login(server, jellyfin_user_id: str, provider: str) -> None:
-    """Make a Jellyfin account log in through the given auth provider."""
+    """Make a Jellyfin account log in through the given auth provider.
+
+    Jellyfin signs a user in only through the provider in their policy. If
+    that provider is missing (the LDAP plugin is not installed, or is turned
+    off), the user cannot sign in at all. So the switch happens only when
+    Jellyfin lists the provider; otherwise MissingAuthProviderError is raised
+    and the account keeps its Jellyfin password.
+    """
     from app.services.media.service import get_client_for_media_server
 
     client = get_client_for_media_server(server)
     policy = client.get(f"/Users/{jellyfin_user_id}").json().get("Policy", {})
     if policy.get("AuthenticationProviderId") == provider:
         return
+    if provider not in jellyfin_auth_providers(client):
+        raise MissingAuthProviderError(
+            f"Jellyfin has no authentication provider {provider}. Install and "
+            "turn on the LDAP-Auth plugin, or change the provider in "
+            "Settings → Authentik. The account keeps its Jellyfin password."
+        )
     policy["AuthenticationProviderId"] = provider
     client.set_policy(jellyfin_user_id, policy)
 

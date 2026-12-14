@@ -384,13 +384,6 @@ def delete_user(
         except Exception as exc:
             logging.error("LDAP deletion error: %s", exc)
 
-    # Turn off the Authentik login (deactivate, not delete) when this was the
-    # person's last account
-    if user.authentik_user_pk:
-        from app.services.authentik.signup import set_authentik_active
-
-        set_authentik_active(user, False, only_if_last=True)
-
     # Delete from companion apps
     _delete_from_companion_apps(user)
 
@@ -458,10 +451,6 @@ def remove_user_from_server(user_id: int, server_id: int) -> bool:
     # Delete from companion apps only if this is the user's only account
     if not has_other_accounts:
         _delete_from_companion_apps(user)
-    if user.authentik_user_pk:
-        from app.services.authentik.signup import set_authentik_active
-
-        set_authentik_active(user, False, only_if_last=True)
 
     db.session.delete(user)
     db.session.commit()

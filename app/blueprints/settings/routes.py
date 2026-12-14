@@ -595,10 +595,21 @@ def sync_all_ldap_users():
 
 
 def _authentik_page(
-    form, config, *, groups_error: str | None = None, bulk=None, notice=None
+    form,
+    config,
+    *,
+    groups_error: str | None = None,
+    bulk=None,
+    notice=None,
+    plex_choices: dict | None = None,
 ):
-    """Render the Authentik page with its group choices and member lists."""
+    """Render the Authentik page with its group choices and member lists.
+
+    ``plex_choices`` keeps the Plex Members form's server, expiry and bundle
+    after it was sent.
+    """
     from app.forms.authentik import LinkedInvitesForm, PlexMemberInvitesForm
+    from app.models import WizardBundle
     from app.services.authentik.linking import (
         linkable_jellyfin_accounts,
         pending_linked_invites,
@@ -614,6 +625,12 @@ def _authentik_page(
     bulk_form.server_id.choices = [(s.id, s.name) for s in jellyfin_servers]
     plex_form = PlexMemberInvitesForm(formdata=None)
     plex_form.jellyfin_server_id.choices = [(s.id, s.name) for s in jellyfin_servers]
+    bundles = WizardBundle.query.order_by(WizardBundle.name).all()
+    plex_form.wizard_bundle_id.choices = [("", _("Automatic"))] + [
+        (str(b.id), b.name) for b in bundles
+    ]
+    for field, value in (plex_choices or {}).items():
+        getattr(plex_form, field).data = value
     enabled = bool(config and config.enabled)
     linkable = linkable_jellyfin_accounts() if enabled else []
     plex_members = plex_members_to_invite() if enabled else []
@@ -624,6 +641,7 @@ def _authentik_page(
         groups_error=groups_error,
         bulk_form=bulk_form,
         plex_form=plex_form,
+        bundles=bundles,
         plex_members=plex_members,
         linkable=linkable,
         pending=pending_linked_invites(),
@@ -736,9 +754,52 @@ def test_authentik_connection():
         url, token, verify_cert=bool(request.form.get("verify_cert"))
     )
     ok, message = client.check_connection()
-    return render_template(
+    html = render_template(
         "_partials/ldap_alert.html", level="success" if ok else "error", message=message
     )
+    # Switching to a provider Jellyfin lacks would lock people out, so say so
+    # here, before the first signup.
+    provider = (request.form.get("jellyfin_auth_provider") or "").strip()
+    if request.form.get("jellyfin_ldap_login") and provider:
+        for warning in _jellyfin_provider_warnings(provider):
+            html += render_template(
+                "_partials/ldap_alert.html", level="warning", message=warning
+            )
+    return html
+
+
+def _jellyfin_provider_warnings(provider: str) -> list[str]:
+    """A message for each Jellyfin server that lacks this auth provider."""
+    from app.services.authentik.signup import jellyfin_auth_providers
+    from app.services.media.service import get_client_for_media_server
+
+    warnings: list[str] = []
+    servers = MediaServer.query.filter_by(server_type="jellyfin").order_by(
+        MediaServer.name
+    )
+    for server in servers:
+        try:
+            providers = jellyfin_auth_providers(get_client_for_media_server(server))
+        except Exception as exc:
+            logging.warning("Cannot list auth providers of %s: %s", server.name, exc)
+            warnings.append(
+                _(
+                    "Could not check the sign-in providers of %(server)s.",
+                    server=server.name,
+                )
+            )
+            continue
+        if provider not in providers:
+            warnings.append(
+                _(
+                    "%(server)s has no sign-in provider %(provider)s. Install and "
+                    "turn on the Jellyfin LDAP-Auth plugin there; until then new "
+                    "accounts keep their Jellyfin password.",
+                    server=server.name,
+                    provider=provider,
+                )
+            )
+    return warnings
 
 
 @settings_bp.route("/authentik/linked-invites", methods=["POST"])
@@ -801,7 +862,7 @@ def create_linked_invites():
 def create_plex_member_invites():
     """Make one Jellyfin invite per Plex member, keeping their usernames."""
     from app.forms.authentik import AuthentikSettingsForm
-    from app.models import AuthentikConfiguration
+    from app.models import AuthentikConfiguration, WizardBundle
     from app.services.authentik.linking import (
         create_plex_member_invites as make_invites,
     )
@@ -812,9 +873,25 @@ def create_plex_member_invites():
         form.group_pks.data = [str(pk) for pk in (config.group_pks or [])]
     groups_error = _load_authentik_groups(form, config)
 
+    expires = request.form.get("expires", "month")
+    if expires not in ("week", "month", "never"):
+        expires = "month"
+    bundle_value = (request.form.get("wizard_bundle_id") or "").strip()
+    # Keep the admin's choices on the page that comes back
+    choices = {
+        "jellyfin_server_id": request.form.get("jellyfin_server_id", type=int),
+        "expires": expires,
+        "wizard_bundle_id": bundle_value,
+    }
+
     def page(notice=None, bulk=None):
         return _authentik_page(
-            form, config, groups_error=groups_error, notice=notice, bulk=bulk
+            form,
+            config,
+            groups_error=groups_error,
+            notice=notice,
+            bulk=bulk,
+            plex_choices=choices,
         )
 
     if not config:
@@ -830,15 +907,25 @@ def create_plex_member_invites():
     if not member_ids:
         return page(notice=("error", _("Select at least one Plex member.")))
 
-    expires = request.form.get("expires", "month")
-    if expires not in ("week", "month", "never"):
-        expires = "month"
-    made, skipped = make_invites(member_ids, jellyfin, expires)
+    bundle_id: int | None = None
+    if bundle_value:
+        bundle = (
+            db.session.get(WizardBundle, int(bundle_value))
+            if bundle_value.isdigit()
+            else None
+        )
+        if bundle is None:
+            choices["wizard_bundle_id"] = ""
+            return page(notice=("error", _("That wizard bundle no longer exists.")))
+        bundle_id = bundle.id
+
+    made, skipped = make_invites(member_ids, jellyfin, expires, bundle_id)
 
     logging.info(
-        "Created %d Jellyfin invites for Plex members (%d skipped)",
+        "Created %d Jellyfin invites for Plex members (%d skipped, bundle %s)",
         len(made),
         len(skipped),
+        bundle_id or "automatic",
     )
     notice = None
     if skipped:

@@ -155,11 +155,17 @@ class FakeAuthentik:
 class FakeJellyfin:
     """In-memory Jellyfin users, served to the real JellyfinClient."""
 
+    DEFAULT_PROVIDER = (
+        "Jellyfin.Server.Implementations.Users.DefaultAuthenticationProvider"
+    )
+
     def __init__(self):
         self.users: dict[str, dict] = {}
         self.passwords: dict[str, str] = {}
         self.fail_create = False
         self._next = 1
+        # The auth providers that GET /Auth/Providers lists
+        self.providers = [self.DEFAULT_PROVIDER, DEFAULT_JELLYFIN_LDAP_PROVIDER]
 
     def add(self, name: str, *, admin: bool = False) -> str:
         uid = f"jf{self._next:03d}"
@@ -169,9 +175,7 @@ class FakeJellyfin:
             "Name": name,
             "Policy": {
                 "IsAdministrator": admin,
-                "AuthenticationProviderId": (
-                    "Jellyfin.Server.Implementations.Users.DefaultAuthenticationProvider"
-                ),
+                "AuthenticationProviderId": self.DEFAULT_PROVIDER,
                 "EnableAllFolders": True,
                 "EnabledFolders": [],
             },
@@ -179,6 +183,10 @@ class FakeJellyfin:
         return uid
 
     def get(self, _client, path, **_kw):
+        if path == "/Auth/Providers":
+            return FakeResponse(
+                200, [{"Name": p.rsplit(".", 1)[-1], "Id": p} for p in self.providers]
+            )
         if path == "/Library/MediaFolders":
             return FakeResponse(200, {"Items": [{"Id": "lib1", "Name": "Movies"}]})
         match = re.fullmatch(r"/Users/(\w+)", path)
@@ -1022,3 +1030,257 @@ def test_invite_modal_offers_plex_members(
     ).data
     assert b"Plex member: keeps their Plex username" in page
     assert b"PlexOnlyPete (Plex)" in page
+
+
+# ─── Wizard bundle for Plex member invites ──────────────────────────────────
+
+
+def _bundle(name: str):
+    from app.models import WizardBundle
+
+    bundle = WizardBundle(name=name)
+    db.session.add(bundle)
+    db.session.commit()
+    return bundle
+
+
+def test_plex_member_invites_use_the_chosen_bundle(
+    admin_client, ak_config, jellyfin, jf_server, plex_server
+):
+    _bundle("Jellyfin basics")
+    movers = _bundle("Plex to Jellyfin")
+    alice = _plex_member(plex_server, "alice")
+    bob = _plex_member(plex_server, "bob")
+    _plex_member(plex_server, "carol")  # not chosen, so the form stays
+
+    page = admin_client.get("/settings/authentik").data
+    assert b'name="wizard_bundle_id"' in page
+    assert b"Plex to Jellyfin" in page
+
+    response = admin_client.post(
+        "/settings/authentik/plex-member-invites",
+        data={
+            "jellyfin_server_id": str(jf_server.id),
+            "expires": "week",
+            "wizard_bundle_id": str(movers.id),
+            "member_ids": [str(alice.id), str(bob.id)],
+        },
+    )
+
+    assert b"2 invites created" in response.data
+    invites = Invitation.query.filter(Invitation.link_user_id.isnot(None)).all()
+    assert [i.wizard_bundle_id for i in invites] == [movers.id, movers.id]
+    # The open-invites table names the bundle (2 rows), and the form keeps
+    # the choice (1 option).
+    assert response.data.count(b"Plex to Jellyfin") == 3
+    assert re.search(
+        rf'<option selected value="{movers.id}">|<option value="{movers.id}" selected'.encode(),
+        response.data,
+    )
+
+
+def test_plex_member_invites_default_to_the_automatic_wizard(
+    admin_client, ak_config, jellyfin, jf_server, plex_server
+):
+    _bundle("Plex to Jellyfin")
+    alice = _plex_member(plex_server, "alice")
+
+    admin_client.post(
+        "/settings/authentik/plex-member-invites",
+        data={
+            "jellyfin_server_id": str(jf_server.id),
+            "wizard_bundle_id": "",
+            "member_ids": [str(alice.id)],
+        },
+    )
+
+    assert Invitation.query.one().wizard_bundle_id is None
+
+
+def test_plex_member_invites_refuse_a_missing_bundle(
+    admin_client, ak_config, jellyfin, jf_server, plex_server
+):
+    alice = _plex_member(plex_server, "alice")
+
+    response = admin_client.post(
+        "/settings/authentik/plex-member-invites",
+        data={
+            "jellyfin_server_id": str(jf_server.id),
+            "wizard_bundle_id": "999",
+            "member_ids": [str(alice.id)],
+        },
+    )
+
+    assert b"That wizard bundle no longer exists." in response.data
+    assert Invitation.query.count() == 0
+
+
+def test_no_bundle_choice_without_bundles(
+    admin_client, ak_config, jellyfin, jf_server, plex_server
+):
+    _plex_member(plex_server, "alice")
+    page = admin_client.get("/settings/authentik").data
+    assert b'name="member_ids"' in page
+    assert b'name="wizard_bundle_id"' not in page
+
+
+# ─── Expired invites ────────────────────────────────────────────────────────
+
+
+def _expire(invite: Invitation) -> None:
+    from datetime import UTC, datetime, timedelta
+
+    invite.expires = datetime.now(UTC) - timedelta(minutes=1)
+    db.session.commit()
+
+
+def test_an_expired_invite_frees_the_plex_member(
+    ak_config, jellyfin, jf_server, plex_server
+):
+    from app.services.authentik.linking import (
+        pending_linked_invites,
+        plex_members_to_invite,
+    )
+
+    member = _plex_member(plex_server, "erin")
+    old = _invite(jf_server, link_user_id=str(member.id))
+    assert plex_members_to_invite(plex_server.id, jf_server.id) == []
+
+    _expire(old)
+
+    assert plex_members_to_invite(plex_server.id, jf_server.id) == [member]
+    assert pending_linked_invites() == []
+    new = _invite(jf_server, link_user_id=str(member.id))
+    assert pending_linked_invites() == [new]
+
+
+def test_an_expired_invite_frees_the_jellyfin_account(ak_config, jellyfin, jf_server):
+    account = _existing_member(jellyfin, jf_server, "frank")
+    old = _invite(jf_server, link_user_id=str(account.id))
+    assert linkable_jellyfin_accounts(jf_server.id) == []
+
+    _expire(old)
+
+    assert linkable_jellyfin_accounts(jf_server.id) == [account]
+    _invite(jf_server, link_user_id=str(account.id))  # no "exists already"
+
+
+def test_an_open_invite_still_blocks_a_second_one(ak_config, jellyfin, jf_server):
+    account = _existing_member(jellyfin, jf_server, "gail")
+    _invite(jf_server, link_user_id=str(account.id))
+    with pytest.raises(ValueError, match="unused invite for this member"):
+        _invite(jf_server, link_user_id=str(account.id))
+
+
+# ─── Accounts removed outside delete_user() ─────────────────────────────────
+
+
+def test_a_sync_that_drops_the_account_turns_the_login_off(
+    client, ak_config, authentik, jellyfin, jf_server
+):
+    user = _signed_up_user(client, jf_server, authentik, "gina")
+    pk = user.authentik_user_pk
+
+    # An admin deletes the account in Jellyfin itself; Wizarr's sync runs.
+    jellyfin.users.pop(user.token)
+    jellyfin.add("someone-else")  # Wizarr prunes only when Jellyfin lists users
+    JellyfinClient(media_server=jf_server).list_users()
+
+    assert User.query.filter_by(username="gina").first() is None
+    assert authentik.users[pk]["is_active"] is False
+
+
+def test_a_sync_keeps_the_login_of_a_person_with_another_account(
+    client, ak_config, authentik, jellyfin, jf_server
+):
+    user = _signed_up_user(client, jf_server, authentik, "hal")
+    pk = user.authentik_user_pk
+    other = MediaServer(
+        name="JF2", server_type="jellyfin", url="http://jf2", api_key="k"
+    )
+    db.session.add(other)
+    db.session.commit()
+    db.session.add(
+        User(
+            token="x",
+            username="hal",
+            email="h@x",
+            code="c",
+            server_id=other.id,
+            authentik_user_pk=pk,
+        )
+    )
+    db.session.commit()
+
+    jellyfin.users.pop(user.token)
+    jellyfin.add("someone-else")
+    JellyfinClient(media_server=jf_server).list_users()
+
+    assert authentik.users[pk]["is_active"] is True
+
+
+def test_a_rolled_back_delete_keeps_the_login(
+    client, ak_config, authentik, jellyfin, jf_server
+):
+    user = _signed_up_user(client, jf_server, authentik, "ivy")
+    pk = user.authentik_user_pk
+
+    delete_user(user.id, commit=False)
+    db.session.rollback()
+
+    assert User.query.filter_by(username="ivy").one()
+    assert authentik.users[pk]["is_active"] is True
+
+
+def test_removing_a_server_account_turns_the_login_off(
+    client, ak_config, authentik, jellyfin, jf_server
+):
+    from app.services.media.service import remove_user_from_server
+
+    user = _signed_up_user(client, jf_server, authentik, "jay")
+    pk = user.authentik_user_pk
+
+    assert remove_user_from_server(user.id, jf_server.id)
+
+    assert authentik.users[pk]["is_active"] is False
+
+
+# ─── Jellyfin LDAP plugin check ─────────────────────────────────────────────
+
+
+def test_signup_keeps_the_jellyfin_password_without_the_ldap_plugin(
+    client, ak_config, authentik, jellyfin, jf_server
+):
+    jellyfin.providers = [FakeJellyfin.DEFAULT_PROVIDER]  # plugin not installed
+    invite = _invite(jf_server, create_authentik_user="true")
+
+    assert _sign_up(client, invite.code, "kim").status_code == 302
+
+    user = User.query.filter_by(username="kim").one()
+    assert user.authentik_user_pk == authentik.user_named("kim")["pk"]
+    # Not switched, so the account can still sign in with its password.
+    assert jellyfin.provider(user.token) == FakeJellyfin.DEFAULT_PROVIDER
+    assert jellyfin.passwords[user.token] == PASSWORD
+
+
+def test_connection_test_warns_when_jellyfin_lacks_the_provider(
+    admin_client, authentik, jellyfin, jf_server
+):
+    data = {
+        "url": AK_URL,
+        "api_token": authentik.token,
+        "jellyfin_ldap_login": "y",
+        "jellyfin_auth_provider": DEFAULT_JELLYFIN_LDAP_PROVIDER,
+    }
+    ok = admin_client.post("/settings/authentik/test", data=data)
+    assert b"Connected to Authentik" in ok.data
+    assert b"has no sign-in provider" not in ok.data
+
+    jellyfin.providers = [FakeJellyfin.DEFAULT_PROVIDER]
+    warned = admin_client.post("/settings/authentik/test", data=data)
+    assert b"Jellyfin has no sign-in provider" in warned.data
+
+    # With the switch turned off there is nothing to check.
+    data.pop("jellyfin_ldap_login")
+    quiet = admin_client.post("/settings/authentik/test", data=data)
+    assert b"has no sign-in provider" not in quiet.data

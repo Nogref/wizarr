@@ -169,6 +169,7 @@
                       <tr>
                         <th class="px-4 py-2">{{ _("Member") }}</th>
                         <th class="px-4 py-2">{{ _("Invite link") }}</th>
+                        <th class="px-4 py-2">{{ _("Wizard bundle") }}</th>
                         <th class="px-4 py-2">{{ _("Expires") }}</th>
                       </tr>
                     </thead>
@@ -183,6 +184,7 @@
                             {% endif %}
                           </td>
                           <td class="px-4 py-2 font-mono break-all">{{ invite_base }}/j/{{ invite.code }}</td>
+                          <td class="px-4 py-2">{{ invite.wizard_bundle.name if invite.wizard_bundle else _("Automatic") }}</td>
                           <td class="px-4 py-2">{{ invite.expires.strftime("%Y-%m-%d") if invite.expires else _("Never") }}</td>
                         </tr>
                       {% endfor %}
@@ -217,7 +219,8 @@
                   hx-confirm="{{ _('Create a Jellyfin invite for each selected Plex member?') }}"
                   onchange="var n=this.querySelectorAll('input[name=member_ids]:checked').length;this.querySelector('[data-selected-count]').textContent=n;this.querySelector('[data-submit]').disabled=n===0;"
                   class="space-y-4">
-              <div class="grid grid-cols-1 sm:grid-cols-2 gap-4">
+              {% set plex_columns = "sm:grid-cols-3" if bundles else "sm:grid-cols-2" %}
+              <div class="grid grid-cols-1 gap-4 {{ plex_columns }}">
                 <div>
                   {{ plex_form.jellyfin_server_id.label(class=label_class) }}
                   {{ plex_form.jellyfin_server_id(class=input_class) }}
@@ -226,6 +229,12 @@
                   {{ plex_form.expires.label(class=label_class) }}
                   {{ plex_form.expires(class=input_class) }}
                 </div>
+                {% if bundles %}
+                  <div>
+                    {{ plex_form.wizard_bundle_id.label(class=label_class) }}
+                    {{ plex_form.wizard_bundle_id(class=input_class) }}
+                  </div>
+                {% endif %}
               </div>
               <div class="rounded-lg border border-gray-200 dark:border-gray-700 overflow-hidden">
                 <div class="flex flex-wrap items-center justify-between gap-3 px-4 py-2 bg-gray-50 dark:bg-gray-700/50 border-b border-gray-200 dark:border-gray-700">

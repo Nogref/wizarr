@@ -85,3 +85,7 @@ class PlexMemberInvitesForm(FlaskForm):
         ],
         default="month",
     )
+    # "" is Wizarr's automatic choice; the other choices are filled per request
+    wizard_bundle_id = SelectField(
+        _l("Wizard bundle"), choices=[("", _l("Automatic"))], default=""
+    )

@@ -100,7 +100,11 @@ def _linked_member(raw_id: Any, servers: list[MediaServer]) -> User | None:
             "The existing Jellyfin account must be on a Jellyfin server "
             "selected for this invite."
         )
-    if Invitation.query.filter_by(link_user_id=linked.id, used=False).first():
+    from app.services.authentik.linking import open_invite_clause
+
+    if Invitation.query.filter(
+        Invitation.link_user_id == linked.id, open_invite_clause()
+    ).first():
         raise ValueError("An unused invite for this member exists already.")
     return linked
 

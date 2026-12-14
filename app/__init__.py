@@ -51,6 +51,11 @@ def create_app(config_object=DevelopmentConfig):
     init_extensions(app)
     init_security(app)
 
+    # Authentik logins follow deleted accounts (fork: Authentik integration)
+    from .services.authentik import lifecycle as authentik_lifecycle
+
+    authentik_lifecycle.register()
+
     # Step 4: Register blueprints
     if show_startup:
         logger.step("Registering blueprints", "🛡️")

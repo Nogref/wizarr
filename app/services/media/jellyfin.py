@@ -733,9 +733,11 @@ class JellyfinClient(RestApiMixin):
         """Hand an existing Jellyfin account to the invitee.
 
         The account is renamed to the chosen username and gets the chosen
-        password (Jellyfin's own login still works if LDAP is down). Its watch
-        history, settings and library access stay; the invite's libraries
-        replace the access only when the invite names specific libraries.
+        password, so it can sign in if the switch to LDAP login is turned off
+        or fails. (After the switch Jellyfin uses only the LDAP provider for
+        this account.) Its watch history, settings and library access stay;
+        the invite's libraries replace the access only when the invite names
+        specific libraries.
         """
         server_id = getattr(self, "server_id", None)
         try:

@@ -14,17 +14,31 @@ An invite's ``link_user`` is a Wizarr user row on one of two kinds of server:
 from __future__ import annotations
 
 from dataclasses import dataclass
+from datetime import UTC, datetime
 
-from sqlalchemy import func, or_
+from sqlalchemy import and_, func, or_
 from werkzeug.datastructures import MultiDict
 
 from app.extensions import db
 from app.models import AuthentikConfiguration, Identity, Invitation, MediaServer, User
 
 
+def open_invite_clause():
+    """An invite that can still be used: not used and not expired.
+
+    An expired invite stays unused in the database until an admin deletes
+    it, so ``used`` alone would keep its member blocked for good.
+    """
+    now = datetime.now(UTC).replace(tzinfo=None)  # stored as naive UTC
+    return and_(
+        Invitation.used.is_(False),
+        or_(Invitation.expires.is_(None), Invitation.expires > now),
+    )
+
+
 def _pending_links():
     return db.session.query(Invitation.link_user_id).filter(
-        Invitation.link_user_id.isnot(None), Invitation.used.is_(False)
+        Invitation.link_user_id.isnot(None), open_invite_clause()
     )
 
 
@@ -32,7 +46,7 @@ def linkable_jellyfin_accounts(server_id: int | None = None) -> list[User]:
     """Jellyfin accounts that can still be handed over with an invite.
 
     Leaves out admins, accounts that already have an Authentik login, and
-    accounts that an unused invite already hands over.
+    accounts that an open (unused, unexpired) invite already hands over.
     """
     query = (
         User.query.join(MediaServer, User.server_id == MediaServer.id)
@@ -50,10 +64,10 @@ def linkable_jellyfin_accounts(server_id: int | None = None) -> list[User]:
 
 
 def pending_linked_invites() -> list[Invitation]:
-    """Unused invites that hand over an existing account, newest first."""
+    """Open invites that hand over an existing account, newest first."""
     return (
         Invitation.query.filter(
-            Invitation.link_user_id.isnot(None), Invitation.used.is_(False)
+            Invitation.link_user_id.isnot(None), open_invite_clause()
         )
         .order_by(Invitation.created.desc())
         .all()
@@ -66,8 +80,17 @@ class BulkInvite:
     code: str
 
 
-def _create(server_ids: list[int], account: User, expires: str) -> BulkInvite:
-    """A single-use invite tied to ``account``, with Authentik if turned on."""
+def _create(
+    server_ids: list[int],
+    account: User,
+    expires: str,
+    wizard_bundle_id: int | None = None,
+) -> BulkInvite:
+    """A single-use invite tied to ``account``, with Authentik if turned on.
+
+    ``wizard_bundle_id`` picks the wizard bundle the invitee sees after
+    signup; None keeps Wizarr's default wizard.
+    """
     from app.services.invites import create_invite
 
     form = MultiDict(
@@ -76,6 +99,8 @@ def _create(server_ids: list[int], account: User, expires: str) -> BulkInvite:
     )
     if AuthentikConfiguration.active():
         form["create_authentik_user"] = "true"
+    if wizard_bundle_id is not None:
+        form["wizard_bundle_id"] = str(wizard_bundle_id)
     invite = create_invite(form)
     return BulkInvite(username=account.username, code=invite.code)
 
@@ -117,7 +142,7 @@ def locked_username(invitation: Invitation | None) -> str | None:
 def plex_members_to_invite(
     plex_server_id: int | None = None, jellyfin_server_id: int | None = None
 ) -> list[User]:
-    """Plex members who have no Jellyfin account and no unused invite yet.
+    """Plex members who have no Jellyfin account and no open invite yet.
 
     A member has a Jellyfin account when a Jellyfin user with the same name
     (any letter case) exists, on ``jellyfin_server_id`` or on any Jellyfin
@@ -150,14 +175,18 @@ def plex_members_to_invite(
 
 
 def create_plex_member_invites(
-    member_ids: list[int], jellyfin_server: MediaServer, expires: str = "month"
+    member_ids: list[int],
+    jellyfin_server: MediaServer,
+    expires: str = "month",
+    wizard_bundle_id: int | None = None,
 ) -> tuple[list[BulkInvite], list[str]]:
     """Make one Jellyfin invite for each chosen Plex member.
 
-    Each invite is single-use, locks the member's Plex username, and creates
-    an Authentik login when Authentik is turned on. Members who meanwhile
-    got a Jellyfin account or an invite are skipped. Returns the invites and
-    a message for each skipped member.
+    Each invite is single-use, locks the member's Plex username, uses the
+    chosen wizard bundle (None: the default wizard), and creates an
+    Authentik login when Authentik is turned on. Members who meanwhile got a
+    Jellyfin account or an invite are skipped. Returns the invites and a
+    message for each skipped member.
     """
     eligible = {
         member.id: member
@@ -175,7 +204,9 @@ def create_plex_member_invites(
             )
             continue
         try:
-            made.append(_create([jellyfin_server.id], member, expires))
+            made.append(
+                _create([jellyfin_server.id], member, expires, wizard_bundle_id)
+            )
         except ValueError as exc:
             db.session.rollback()
             skipped.append(f"{member.username}: {exc}")
