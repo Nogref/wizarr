@@ -99,7 +99,10 @@ their Plex accounts:
   with long lists), choose the Jellyfin server, the expiry and the wizard
   bundle (Automatic, or one of your bundles), and click Create Invites.
   Wizarr makes one single-use invite per member and lists the usernames with
-  their links.
+  their links. To invite them to Audiobookshelf in the same go, choose a
+  server under **Also invite to Audiobookshelf**: each invite then makes
+  both accounts with one Authentik login. Members who are on Audiobookshelf
+  already get a Jellyfin-only invite, and the result names them.
 * **One at a time**: when creating an invite, select Jellyfin and/or
   Audiobookshelf (not Plex) and pick the member under **Existing member →
   Plex member**.

@@ -605,8 +605,8 @@ def _authentik_page(
 ):
     """Render the Authentik page with its group choices and member lists.
 
-    ``plex_choices`` keeps the Plex Members form's server, expiry and bundle
-    after it was sent.
+    ``plex_choices`` keeps the Plex Members form's servers, expiry and
+    bundle after it was sent.
     """
     from app.forms.authentik import LinkedInvitesForm, PlexMemberInvitesForm
     from app.models import WizardBundle
@@ -630,6 +630,14 @@ def _authentik_page(
     plex_form.wizard_bundle_id.choices = [("", _("Automatic"))] + [
         (str(b.id), b.name) for b in bundles
     ]
+    audiobookshelf_servers = (
+        MediaServer.query.filter_by(server_type="audiobookshelf")
+        .order_by(MediaServer.name)
+        .all()
+    )
+    plex_form.audiobookshelf_server_id.choices = [("", _("No, Jellyfin only"))] + [
+        (str(s.id), s.name) for s in audiobookshelf_servers
+    ]
     for field, value in (plex_choices or {}).items():
         getattr(plex_form, field).data = value
     enabled = bool(config and config.enabled)
@@ -645,6 +653,7 @@ def _authentik_page(
         bulk_form=bulk_form,
         plex_form=plex_form,
         bundles=bundles,
+        audiobookshelf_servers=audiobookshelf_servers,
         plex_members=plex_members,
         linkable=linkable,
         logins=logins,
@@ -864,7 +873,7 @@ def create_linked_invites():
 @settings_bp.route("/authentik/plex-member-invites", methods=["POST"])
 @login_required
 def create_plex_member_invites():
-    """Make one Jellyfin invite per Plex member, keeping their usernames."""
+    """Make one invite per Plex member (Jellyfin, optionally Audiobookshelf)."""
     from app.forms.authentik import AuthentikSettingsForm
     from app.models import AuthentikConfiguration, WizardBundle
     from app.services.authentik.linking import (
@@ -881,11 +890,13 @@ def create_plex_member_invites():
     if expires not in ("week", "month", "never"):
         expires = "month"
     bundle_value = (request.form.get("wizard_bundle_id") or "").strip()
+    abs_value = (request.form.get("audiobookshelf_server_id") or "").strip()
     # Keep the admin's choices on the page that comes back
     choices = {
         "jellyfin_server_id": request.form.get("jellyfin_server_id", type=int),
         "expires": expires,
         "wizard_bundle_id": bundle_value,
+        "audiobookshelf_server_id": abs_value,
     }
 
     def page(notice=None, bulk=None):
@@ -923,18 +934,44 @@ def create_plex_member_invites():
             return page(notice=("error", _("That wizard bundle no longer exists.")))
         bundle_id = bundle.id
 
-    made, skipped = make_invites(member_ids, jellyfin, expires, bundle_id)
+    audiobookshelf = None
+    if abs_value:
+        audiobookshelf = (
+            db.session.get(MediaServer, int(abs_value)) if abs_value.isdigit() else None
+        )
+        if audiobookshelf is None or audiobookshelf.server_type != "audiobookshelf":
+            choices["audiobookshelf_server_id"] = ""
+            return page(
+                notice=("error", _("That Audiobookshelf server no longer exists."))
+            )
+
+    made, skipped = make_invites(
+        member_ids, jellyfin, expires, bundle_id, audiobookshelf
+    )
 
     logging.info(
-        "Created %d Jellyfin invites for Plex members (%d skipped, bundle %s)",
+        "Created %d invites for Plex members (%d skipped, bundle %s, %s)",
         len(made),
         len(skipped),
         bundle_id or "automatic",
+        audiobookshelf.name if audiobookshelf else "Jellyfin only",
     )
-    notice = None
+    messages = []
     if skipped:
-        notice = (
-            "warning" if made else "error",
-            _("No invite for: %(names)s", names="; ".join(skipped)),
+        messages.append(_("No invite for: %(names)s", names="; ".join(skipped)))
+    jellyfin_only = [invite.username for invite in made if invite.note]
+    if jellyfin_only and audiobookshelf:
+        messages.append(
+            _(
+                "Jellyfin only, because they are on %(server)s already: %(names)s",
+                server=audiobookshelf.name,
+                names=", ".join(jellyfin_only),
+            )
         )
+    notice = None
+    if messages:
+        level = "info"
+        if skipped:
+            level = "warning" if made else "error"
+        notice = (level, " ".join(messages))
     return page(bulk=made, notice=notice)

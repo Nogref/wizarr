@@ -83,6 +83,8 @@ def pending_linked_invites() -> list[Invitation]:
 class BulkInvite:
     username: str
     code: str
+    # Servers the admin chose that this invite leaves out, with the reason
+    note: str = ""
 
 
 def _create(
@@ -254,24 +256,48 @@ def member_logins(members: list[User]) -> dict:
     return {m.id: finder.find(m) for m in members}
 
 
+def _has_account_on(member: User, server: MediaServer, finder) -> bool:
+    """True when the member has an account on ``server`` already.
+
+    That is an account with the name the invite would use (their login's
+    name, else their Plex name), or one that shares their Authentik login.
+    """
+    login = finder.find(member).login if finder is not None else None
+    name = (login.username if login else member.username or "").lower()
+    same_person = [func.lower(User.username) == name]
+    if login is not None:
+        same_person.append(User.authentik_user_pk == login.pk)
+    return (
+        User.query.filter(User.server_id == server.id, or_(*same_person)).first()
+        is not None
+    )
+
+
 def create_plex_member_invites(
     member_ids: list[int],
     jellyfin_server: MediaServer,
     expires: str = "month",
     wizard_bundle_id: int | None = None,
+    audiobookshelf_server: MediaServer | None = None,
 ) -> tuple[list[BulkInvite], list[str]]:
-    """Make one Jellyfin invite for each chosen Plex member.
+    """Make one invite for each chosen Plex member.
 
-    Each invite is single-use, locks the member's Plex username, uses the
-    chosen wizard bundle (None: the default wizard), and creates an
-    Authentik login when Authentik is turned on. Members who meanwhile got a
-    Jellyfin account or an invite are skipped. Returns the invites and a
-    message for each skipped member.
+    Each invite is for the Jellyfin server and, when one is given, the
+    Audiobookshelf server too; a member who has an Audiobookshelf account
+    already gets a Jellyfin-only invite, with a note. Each invite is
+    single-use, locks the member's name (their login's, else their Plex
+    username), uses the chosen wizard bundle (None: the default wizard), and
+    creates or reuses an Authentik login when Authentik is turned on.
+    Members who meanwhile got a Jellyfin account or an invite are skipped.
+    Returns the invites and a message for each skipped member.
     """
+    from .logins import LoginFinder
+
     eligible = {
         member.id: member
         for member in plex_members_to_invite(jellyfin_server_id=jellyfin_server.id)
     }
+    finder = LoginFinder() if AuthentikConfiguration.active() else None
     made: list[BulkInvite] = []
     skipped: list[str] = []
     for member_id in dict.fromkeys(member_ids):  # keep order, drop repeats
@@ -283,13 +309,21 @@ def create_plex_member_invites(
                 f"{name}: already has a Jellyfin account or an unused invite"
             )
             continue
+        server_ids = [jellyfin_server.id]
+        note = ""
+        if audiobookshelf_server is not None:
+            if _has_account_on(member, audiobookshelf_server, finder):
+                note = f"already on {audiobookshelf_server.name}"
+            else:
+                server_ids.append(audiobookshelf_server.id)
         try:
-            made.append(
-                _create([jellyfin_server.id], member, expires, wizard_bundle_id)
-            )
+            invite = _create(server_ids, member, expires, wizard_bundle_id)
         except ValueError as exc:
             db.session.rollback()
             skipped.append(f"{member.username}: {exc}")
+            continue
+        invite.note = note
+        made.append(invite)
     return made, skipped
 
 

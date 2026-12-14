@@ -73,7 +73,7 @@ class LinkedInvitesForm(FlaskForm):
 
 
 class PlexMemberInvitesForm(FlaskForm):
-    """Bulk Jellyfin invites for Plex members, keeping their Plex usernames."""
+    """Bulk invites for Plex members (Jellyfin, optionally Audiobookshelf)."""
 
     jellyfin_server_id = SelectField(_l("Jellyfin Server"), coerce=int, choices=[])
     expires = SelectField(
@@ -88,4 +88,10 @@ class PlexMemberInvitesForm(FlaskForm):
     # "" is Wizarr's automatic choice; the other choices are filled per request
     wizard_bundle_id = SelectField(
         _l("Wizard bundle"), choices=[("", _l("Automatic"))], default=""
+    )
+    # "" means Jellyfin only; the servers are filled per request
+    audiobookshelf_server_id = SelectField(
+        _l("Also invite to Audiobookshelf"),
+        choices=[("", _l("No, Jellyfin only"))],
+        default="",
     )

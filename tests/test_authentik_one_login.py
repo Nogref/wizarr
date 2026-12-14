@@ -363,3 +363,116 @@ def test_two_matching_logins_are_not_guessed(ak_config, abs_server, plex_server)
     invite = _invite(abs_server, link_user_id=str(member.id))
     assert signup_plan(invite).login is None
     assert signup_plan(invite).username == "cat"  # the Plex name, as before
+
+
+# ─── Bulk Plex member invites with Audiobookshelf ───────────────────────────
+
+
+def _bulk(admin_client, jf_server, members, abs_value=""):
+    return admin_client.post(
+        "/settings/authentik/plex-member-invites",
+        data={
+            "jellyfin_server_id": str(jf_server.id),
+            "audiobookshelf_server_id": abs_value,
+            "member_ids": [str(m.id) for m in members],
+        },
+    )
+
+
+def test_bulk_plex_member_invites_can_add_audiobookshelf(
+    admin_client,
+    client,
+    ak_config,
+    authentik,
+    jellyfin,
+    jf_server,
+    abs_server,
+    plex_server,
+):
+    pat = _plex_member(plex_server, "pat", email="pat@example.com")
+    _plex_member(plex_server, "sam", email="sam@example.com")  # left unselected
+
+    page = admin_client.get("/settings/authentik").data
+    assert b'name="audiobookshelf_server_id"' in page
+    assert b"No, Jellyfin only" in page
+
+    response = _bulk(admin_client, jf_server, [pat], str(abs_server.id))
+
+    assert b"1 invite created" in response.data
+    invite = Invitation.query.filter_by(link_user_id=pat.id).one()
+    assert sorted(s.server_type for s in invite.servers) == [
+        "audiobookshelf",
+        "jellyfin",
+    ]
+    assert b"Audiobookshelf, Jellyfin" in response.data  # open-invites table
+    # The form keeps the choice
+    assert f'<option selected value="{abs_server.id}">'.encode() in response.data
+
+    # One signup makes both accounts with one login
+    assert (
+        _sign_up(client, invite.code, "x", email="pat@example.com").status_code == 302
+    )
+    pk = authentik.user_named("pat")["pk"]
+    assert len(authentik.users) == 1
+    assert _account("jellyfin", "pat").authentik_user_pk == pk
+    assert _account("audiobookshelf", "pat").authentik_user_pk == pk
+
+
+def test_members_already_on_audiobookshelf_get_jellyfin_only(
+    admin_client,
+    client,
+    ak_config,
+    authentik,
+    jellyfin,
+    jf_server,
+    abs_server,
+    plex_server,
+):
+    zoe = _abs_first(client, abs_server, plex_server)  # has ABS and a login
+    pat = _plex_member(plex_server, "pat", email="pat@example.com")
+
+    response = _bulk(admin_client, jf_server, [zoe, pat], str(abs_server.id))
+
+    assert b"2 invites created" in response.data
+    assert b"Jellyfin only, because they are on Audiobookshelf already: zoe" in (
+        response.data
+    )
+    zoe_invite = Invitation.query.filter_by(link_user_id=zoe.id, used=False).one()
+    pat_invite = Invitation.query.filter_by(link_user_id=pat.id).one()
+    assert [s.server_type for s in zoe_invite.servers] == ["jellyfin"]
+    assert len(pat_invite.servers) == 2
+
+    # Zoe's invite reuses her login
+    assert _sign_up_with_login(client, zoe_invite.code).status_code == 302
+    assert len(authentik.users) == 1
+    assert (
+        _account("jellyfin", "zoe").authentik_user_pk
+        == (authentik.user_named("zoe")["pk"])
+    )
+
+
+def test_bulk_plex_member_invites_default_to_jellyfin_only(
+    admin_client, ak_config, jellyfin, jf_server, abs_server, plex_server
+):
+    pat = _plex_member(plex_server, "pat")
+    _bulk(admin_client, jf_server, [pat])
+    invite = Invitation.query.filter_by(link_user_id=pat.id).one()
+    assert [s.server_type for s in invite.servers] == ["jellyfin"]
+
+
+def test_bulk_plex_member_invites_refuse_a_wrong_audiobookshelf_server(
+    admin_client, ak_config, jellyfin, jf_server, abs_server, plex_server
+):
+    pat = _plex_member(plex_server, "pat")
+    response = _bulk(admin_client, jf_server, [pat], str(jf_server.id))
+    assert b"That Audiobookshelf server no longer exists." in response.data
+    assert Invitation.query.count() == 0
+
+
+def test_no_audiobookshelf_choice_without_an_audiobookshelf_server(
+    admin_client, ak_config, jellyfin, jf_server, plex_server
+):
+    _plex_member(plex_server, "pat")
+    page = admin_client.get("/settings/authentik").data
+    assert b'name="member_ids"' in page
+    assert b'name="audiobookshelf_server_id"' not in page
