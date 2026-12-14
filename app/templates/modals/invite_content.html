@@ -215,6 +215,12 @@
           <!-- Invite Settings Section -->
           <div class="space-y-4">
             <h2 class="text-base font-semibold text-gray-800 dark:text-gray-200">{{ _("Invite Settings") }}</h2>
+            <div>
+              {{ toggle("info_only", "info_only", _("Information only")) }}
+              <p class="mt-1 text-xs text-gray-500 dark:text-gray-400">
+                {{ _("For people who have their accounts already. The link opens the wizard steps of the selected servers (or the wizard bundle) and makes no accounts. Opening it never uses it up, so it works until it expires. The account options below don't apply.") }}
+              </p>
+            </div>
             {{ toggle("unlimited", "unlimited", _("Unlimited Usages")) }}
             <!-- Duration (in days) -->
             <div>

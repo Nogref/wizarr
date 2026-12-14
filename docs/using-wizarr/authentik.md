@@ -21,11 +21,14 @@ cannot create users.
    * **Audiobookshelf**: nothing is switched. Audiobookshelf's OpenID sign-in
      finds the account by its username on the first Authentik sign-in (see
      below).
+   * **Aurral**: a local Aurral account with the same username and password.
+     Aurral keeps that password for Subsonic apps too, so Navidrome-style
+     apps sign in with the Authentik password (see below).
 4. If no account can be made, Wizarr deletes the Authentik user again, so
    the invitee can retry with the same username.
 
-This works for invites with only Jellyfin, only Audiobookshelf, both, or Plex
-plus either of them (the Plex sign-in supplies the username and email).
+This works for any mix of Jellyfin, Audiobookshelf and Aurral, or Plex plus
+any of them (the Plex sign-in supplies the username and email).
 
 When the last Wizarr account of a person goes (you delete it, their access
 expires, or a user sync finds that it was removed on the media server), Wizarr
@@ -74,6 +77,27 @@ does not.
 
 On the first Authentik sign-in, Audiobookshelf links the account that Wizarr
 made, because the usernames match.
+
+### Aurral
+
+Add Aurral in Wizarr like any media server (type **Aurral**) with its
+address and the **API key of an Aurral admin** (in Aurral, the admin's
+account settings). Wizarr uses it for Aurral's Subsonic API (connection,
+music folders, now playing) and for its user API. New accounts get the
+permissions set as Aurral's default permissions. Disabling a user in
+Wizarr, or their access expiring, sets the Aurral account to disabled.
+
+Aurral accounts that Wizarr makes are local accounts with the invitee's
+password, which Subsonic apps use too. Two things to know:
+
+* Wizarr sets the password when it makes the account. If the member later
+  changes their Authentik password, Aurral keeps the old one until they
+  change it in Aurral too.
+* Aurral's OpenID sign-in does not match existing accounts by username: the
+  first OpenID sign-in of a member who already has a local account makes a
+  second account (for example `zoe-2`). If you turn on OpenID in Aurral,
+  have members sign in with their password once and link their Authentik
+  identity in their Aurral account settings first.
 
 ### Wizarr
 
@@ -141,11 +165,13 @@ login**, which adds the invite's servers to the login):
   Plex username, because Jellyfin's LDAP sign-in needs the same name. Settings
   → Authentik → Plex Members marks such members; add a user mapping for them
   in JellyPlex-Watched;
-* shows no email or password fields on the invite page. The member signs in
-  with the password they already have, and nobody holding the link can
-  change it. Only when the invite includes Jellyfin and "Switch Jellyfin
-  accounts to LDAP login" is off does the page ask for a password, for the
-  new accounts alone;
+* shows no email or password fields on the invite page when every new
+  account signs in through Authentik (Jellyfin with "Switch Jellyfin accounts
+  to LDAP login" on, Audiobookshelf). The member signs in with the password
+  they already have, and nobody holding the link can change it. An invite
+  that includes a server with accounts of its own (Aurral, or Jellyfin with
+  the switch off) asks for a password, for the new accounts alone; the
+  Authentik login keeps its password;
 * turns the login back on if it was turned off.
 
 Reusing a login for Jellyfin needs the LDAP plugin on that Jellyfin server;
@@ -163,3 +189,12 @@ username that Authentik already has.
 
 An invite for an existing member that expires unused no longer counts: the
 member appears in the lists again, and you can make a new invite for them.
+
+## Information-only invites
+
+For people who have their accounts already, turn on **Information only**
+under Advanced Options when you create an invite. Its link opens the wizard
+steps of the selected servers (or the chosen wizard bundle) with no signup
+page, and it makes no accounts and changes nothing in Authentik. Opening the
+link never uses it up, so it works until it expires or you delete it. The
+invite list marks these invites "Information only".

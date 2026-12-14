@@ -96,6 +96,26 @@ class InvitationFlowManager:
             else:
                 session.pop("wizard_bundle_id", None)
 
+            # Information only: straight to the wizard steps, no signup. The
+            # invite is not used up, so the link keeps working until it
+            # expires or is deleted.
+            if getattr(invitation, "info_only", False):
+                return InvitationResult(
+                    status=ProcessingStatus.REDIRECT_REQUIRED,
+                    message="Information-only invitation",
+                    successful_servers=[],
+                    failed_servers=[],
+                    redirect_url=(
+                        url_for("wizard.bundle_view", idx=0)
+                        if bundle_id
+                        else url_for("wizard.post_wizard")
+                    ),
+                    session_data={
+                        "wizard_access": invitation.code,
+                        "wizard_bundle_id": bundle_id,
+                    },
+                )
+
             servers = self._get_invitation_servers(invitation)
 
             # Check for pre-invite wizard steps (Requirements 7.2-7.6)
@@ -172,6 +192,11 @@ class InvitationFlowManager:
 
             if not invitation:
                 return self._create_error_result("Invitation not found")
+            if getattr(invitation, "info_only", False):
+                # An information-only invite makes no accounts
+                return self._create_error_result(
+                    _("This invitation only shows information.")
+                )
 
             servers = self._get_invitation_servers(invitation)
             server_ids = [server.id for server in servers]

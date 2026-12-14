@@ -202,7 +202,12 @@ def create_invite(form: Any) -> Invitation:
             "untouched to grant access to all enabled libraries."
         )
 
-    link_user = _linked_member(form.get("link_user_id"), servers)
+    # An information-only invite makes no accounts, so it names no member
+    link_user = (
+        None
+        if form.get("info_only")
+        else _linked_member(form.get("link_user_id"), servers)
+    )
 
     # Only a Plex share can carry these filters.
     restrictions = (
@@ -289,6 +294,14 @@ def create_invite(form: Any) -> Invitation:
     if link_user is not None:
         invite.link_user_id = link_user.id
         invite.unlimited = False
+
+    # Information only: the link shows the wizard steps and makes no accounts,
+    # so the account options do not apply
+    invite.info_only = bool(form.get("info_only"))
+    if invite.info_only:
+        invite.create_authentik_user = False
+        invite.create_ldap_user = False
+        invite.link_user_id = None
 
     db.session.commit()
     return invite

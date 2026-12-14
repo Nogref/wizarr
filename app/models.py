@@ -155,6 +155,9 @@ class Invitation(db.Model):
 
     # Authentik integration: create the invitee's login in Authentik
     create_authentik_user = db.Column(db.Boolean, default=False, nullable=True)
+    # Information only: the link opens the wizard steps and makes no accounts
+    # (for people who have their accounts already). Viewing never uses it up.
+    info_only = db.Column(db.Boolean, default=False, nullable=True)
     # An existing Jellyfin account (a User row) that this invite hands over.
     # On signup Wizarr renames that account to the chosen username instead of
     # making a new one, so the watch history stays.

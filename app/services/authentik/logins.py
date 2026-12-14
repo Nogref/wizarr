@@ -7,10 +7,13 @@ round. So an invite tied to an existing member reuses the member's login:
 
 * the new accounts take the login's username, even when it differs from the
   member's Plex username (Jellyfin's LDAP sign-in needs the same name);
-* the invite page asks for no password: the member keeps signing in with the
-  password they have, and nobody holding the link can change it. Only when
-  the invite includes Jellyfin and the switch to LDAP login is turned off
-  does the page ask for a password, for the new accounts alone.
+* the invite page asks for no password when every new account signs in
+  through Authentik (Jellyfin with the LDAP switch on, Audiobookshelf with
+  OpenID): the member keeps the password they have, and nobody holding the
+  link can change it. A server with accounts of its own (Aurral, Navidrome,
+  or Jellyfin with the LDAP switch off) needs a password that the member
+  knows, so then the page asks for one, for the new accounts alone; the
+  Authentik login keeps its password.
 
 The login of a member is found from Wizarr's own rows. The rules below are
 tried in order, and the first that finds exactly one login wins:
@@ -123,6 +126,13 @@ class SignupPlan:
         return self.login is not None and not self.needs_password
 
 
+def signs_in_through_authentik(server, config: AuthentikConfiguration) -> bool:
+    """True when the server's accounts sign in with the Authentik login."""
+    if server.server_type == "audiobookshelf":
+        return True  # OpenID sign-in, which matches the account by username
+    return server.server_type == "jellyfin" and bool(config.jellyfin_ldap_login)
+
+
 def signup_plan(invitation: Invitation | None) -> SignupPlan:
     """Plan the signup of an invite, from its linked member (if any)."""
     from app.extensions import db
@@ -133,19 +143,16 @@ def signup_plan(invitation: Invitation | None) -> SignupPlan:
         return SignupPlan()
 
     login = login_of(member)
-    if login is not None:
-        config = AuthentikConfiguration.active()
+    config = AuthentikConfiguration.active()
+    if login is not None and config is not None:
         servers = list(getattr(invitation, "servers", []) or [])
-        jellyfin_without_ldap = (
-            any(s.server_type == "jellyfin" for s in servers)
-            and config is not None
-            and not config.jellyfin_ldap_login
-        )
         return SignupPlan(
             member=member,
             login=login,
             username=login.username,
-            needs_password=jellyfin_without_ldap,
+            needs_password=not all(
+                signs_in_through_authentik(s, config) for s in servers
+            ),
         )
     if member.server.server_type == "plex" and member.username:
         return SignupPlan(member=member, username=member.username)

@@ -314,6 +314,7 @@ def get_server_disable_capabilities() -> dict[str, bool]:
         "komga": True,  # Removes library access
         "romm": True,
         "navidrome": False,  # Not supported
+        "aurral": True,  # Sets the user's status to disabled
         "drop": False,  # Not supported
     }
 

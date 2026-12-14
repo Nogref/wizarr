@@ -224,6 +224,9 @@ def join():
     valid, msg = (
         is_invite_valid(code) if code else (False, "No invitation code provided")
     )
+    if valid and invitation is not None and invitation.info_only:
+        # An information-only invite makes no accounts
+        valid, msg = False, _("This invitation only shows information.")
     if not valid:
         # Resolve server name for rendering error
         from app.services.server_name_resolver import resolve_invitation_server_name
@@ -517,6 +520,8 @@ def _password_step(
     invitation = Invitation.query.filter(
         db.func.lower(Invitation.code) == code.lower()
     ).first()
+    if invitation is not None and invitation.info_only:
+        return None, "This invitation only shows information"
 
     plex_user = plex_join.recorded_user(invitation)
     if plex_user is None:

@@ -124,7 +124,7 @@
                       {% if existing_login and hide_credentials %}
                         {{ _("You already have a login with this username. Your new account uses it: sign in with your current password.") }}
                       {% elif existing_login %}
-                        {{ _("You already have a login with this username. Choose a password for your new account below.") }}
+                        {{ _("You already have a login with this username. Choose a password for your new accounts below; using your current password keeps one password for everything. Your login's password doesn't change.") }}
                       {% else %}
                         {{ _("This is your Plex username, so your watch history can follow you.") }}
                       {% endif %}
