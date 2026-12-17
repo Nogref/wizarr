@@ -870,7 +870,7 @@ def _plex_member(server, name, *, admin=False, email="member@plex.tv") -> User:
     return user
 
 
-def test_plex_member_keeps_their_plex_username(
+def test_plex_member_chooses_their_username(
     client, ak_config, authentik, jellyfin, jf_server, plex_server
 ):
     member = _plex_member(plex_server, "SuperLongPlexName99")
@@ -879,18 +879,18 @@ def test_plex_member_keeps_their_plex_username(
     )
 
     page = client.get(f"/j/{invite.code}")
-    assert b'value="SuperLongPlexName99"' in page.data
-    assert b"readonly" in page.data
+    assert b'value="SuperLongPlexName99"' not in page.data
+    assert b"readonly" not in page.data
 
-    # Whatever the form sends, the Plex username is used.
-    response = _sign_up(client, invite.code, "somethingelse")
+    # The invitee picks the name; the accounts are still linked as one person.
+    response = _sign_up(client, invite.code, "newname")
 
     assert response.status_code == 302
-    assert [u["Name"] for u in jellyfin.users.values()] == ["SuperLongPlexName99"]
-    ak_user = authentik.user_named("SuperLongPlexName99")
+    assert [u["Name"] for u in jellyfin.users.values()] == ["newname"]
+    ak_user = authentik.user_named("newname")
     assert ak_user is not None
     jf_user = User.query.filter_by(server_id=jf_server.id).one()
-    assert jf_user.username == "SuperLongPlexName99"
+    assert jf_user.username == "newname"
     assert jf_user.authentik_user_pk == ak_user["pk"]
     # Wizarr shows the Plex and Jellyfin accounts as one person.
     db.session.refresh(member)
@@ -910,7 +910,7 @@ def test_plex_member_name_taken_in_authentik(
     response = _sign_up(client, invite.code, "bob")
 
     assert response.status_code == 200
-    assert b"An account with your Plex username exists already" in response.data
+    assert b"This username is already taken" in response.data
     assert jellyfin.users == {}
 
 
@@ -920,9 +920,9 @@ def test_plex_member_invite_without_authentik(
     member = _plex_member(plex_server, "carol")
     invite = _invite(jf_server, link_user_id=str(member.id))
 
-    assert _sign_up(client, invite.code, "x").status_code == 302
+    assert _sign_up(client, invite.code, "carol2").status_code == 302
 
-    assert [u["Name"] for u in jellyfin.users.values()] == ["carol"]
+    assert [u["Name"] for u in jellyfin.users.values()] == ["carol2"]
     assert authentik.users == {}
 
 

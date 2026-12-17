@@ -56,8 +56,8 @@ def _abs_first(client, abs_server, plex_server, plex_name="zoe", abs_name=None):
             abs_server, create_authentik_user="true", link_user_id=str(member.id)
         )
         page = client.get(f"/j/{invite.code}").data
-        assert f'value="{plex_name}"'.encode() in page and b"readonly" in page
-        assert b'name="password"' in page  # no login yet: they choose one
+        assert b"readonly" not in page  # no login yet: they choose a name
+        assert b'name="password"' in page  # and a password
         abs_name = plex_name
     else:  # an invite with a free username
         invite = _invite(abs_server, create_authentik_user="true")
@@ -362,7 +362,7 @@ def test_two_matching_logins_are_not_guessed(ak_config, abs_server, plex_server)
     assert match.login is None and match.ambiguous
     invite = _invite(abs_server, link_user_id=str(member.id))
     assert signup_plan(invite).login is None
-    assert signup_plan(invite).username == "cat"  # the Plex name, as before
+    assert signup_plan(invite).username is None  # they choose their name
 
 
 # ─── Bulk Plex member invites with Audiobookshelf ───────────────────────────
@@ -408,14 +408,15 @@ def test_bulk_plex_member_invites_can_add_audiobookshelf(
     # The form keeps the choice
     assert f'<option selected value="{abs_server.id}">'.encode() in response.data
 
-    # One signup makes both accounts with one login
+    # One signup makes both accounts with one login, under the chosen name
     assert (
-        _sign_up(client, invite.code, "x", email="pat@example.com").status_code == 302
+        _sign_up(client, invite.code, "patty", email="pat@example.com").status_code
+        == 302
     )
-    pk = authentik.user_named("pat")["pk"]
+    pk = authentik.user_named("patty")["pk"]
     assert len(authentik.users) == 1
-    assert _account("jellyfin", "pat").authentik_user_pk == pk
-    assert _account("audiobookshelf", "pat").authentik_user_pk == pk
+    assert _account("jellyfin", "patty").authentik_user_pk == pk
+    assert _account("audiobookshelf", "patty").authentik_user_pk == pk
 
 
 def test_members_already_on_audiobookshelf_get_jellyfin_only(

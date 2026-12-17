@@ -51,7 +51,7 @@ Translatable strings go through `_()` / `_l()`. Upstream's workflow regenerates 
 | Plex + other servers password step | `app/blueprints/public/routes.py` (`_create_remaining_accounts`) |
 | Jellyfin account handover (rename) | `app/services/media/jellyfin.py` (`_join_linked_account`, `rename_user`) |
 | Aurral client | `app/services/media/aurral.py`, `wizard_steps/aurral/` |
-| Plex member names (plex.tv username, login-safe names) | `app/services/media/plex_names.py` |
+| Plex member names (plex.tv username) | `app/services/media/plex_names.py` |
 | Models | `AuthentikConfiguration`; `Invitation.create_authentik_user`, `link_user_id`, `info_only`; `User.authentik_user_pk` |
 | Migrations | `migrations/versions/20261206_add_authentik_integration.py`, `20261214_add_info_only_invites.py` |
 
@@ -105,7 +105,7 @@ Each rule below is covered by tests. Change one only on purpose, and update the 
   - A member may have only one open invite.
   - An account that already has a login is never handed over again.
   - The invite becomes single-use.
-- **Plex members.** "Existing member → Plex member" works for any non-Plex servers, Audiobookshelf-only included, and locks the Plex username (unless a login already exists). The stored Plex name is the plex.tv **username**, falling back to the title only for managed users without one (`plex_member_name`), and the locked name goes through `login_safe_name` (spaces and symbols → dots) — `app/services/media/plex_names.py`.
+- **Plex members.** "Existing member → Plex member" works for any non-Plex servers, Audiobookshelf-only included. The invitee **chooses their username** (unless a login already exists: then the login's name is locked); the new accounts are linked to the Plex member as one person. The stored Plex name is the plex.tv **username**, falling back to the title only for managed users without one (`plex_member_name` in `app/services/media/plex_names.py`). The owner's server builds JellyPlex-Watched user mappings from these links.
 - **Bulk Plex Members invites** (settings page):
   - The invites are for Jellyfin, plus Audiobookshelf if you choose a server for it.
   - A member already on Audiobookshelf gets a Jellyfin-only invite, with a note in the result.
