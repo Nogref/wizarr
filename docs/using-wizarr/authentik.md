@@ -131,12 +131,20 @@ their Plex accounts:
   Audiobookshelf (not Plex) and pick the member under **Existing member →
   Plex member**.
 
-The invite page fills in the member's Plex username and locks it. Their new
-accounts and Authentik login get that same name, and Wizarr shows the Plex
-account and the new ones as one person. Because the names match, watch-sync
-tools such as JellyPlex-Watched pair the accounts by themselves: no user
-mapping is needed. To keep it that way, invite Plex members to Audiobookshelf
-with **Existing member → Plex member** too, rather than with a plain invite.
+The invite page fills in the member's Plex username and locks it. This is
+their plex.tv username (for example `owenhendricks951`), not the display name
+Plex shows ("Owen Hendricks"): Wizarr stores the username when it syncs Plex
+users. Their new accounts and Authentik login get that same name, and Wizarr
+shows the Plex account and the new ones as one person. Because the names
+match, watch-sync tools such as JellyPlex-Watched pair the accounts by
+themselves: no user mapping is needed. To keep it that way, invite Plex
+members to Audiobookshelf with **Existing member → Plex member** too, rather
+than with a plain invite.
+
+Managed Home users have no plex.tv username, so their Plex name is used, with
+spaces and symbols turned into dots ("Owen Hendricks" becomes
+`Owen.Hendricks`). If that changes the name, add a user mapping for them in
+your watch-sync tool.
 
 ### Existing Jellyfin accounts
 

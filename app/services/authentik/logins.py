@@ -35,6 +35,7 @@ from typing import TYPE_CHECKING
 
 from app.models import AuthentikConfiguration, User
 from app.services.media.client_base import EMAIL_RE
+from app.services.media.plex_names import login_safe_name
 
 if TYPE_CHECKING:
     from app.models import Invitation
@@ -154,6 +155,6 @@ def signup_plan(invitation: Invitation | None) -> SignupPlan:
                 signs_in_through_authentik(s, config) for s in servers
             ),
         )
-    if member.server.server_type == "plex" and member.username:
-        return SignupPlan(member=member, username=member.username)
+    if member.server.server_type == "plex" and login_safe_name(member.username):
+        return SignupPlan(member=member, username=login_safe_name(member.username))
     return SignupPlan(member=member)

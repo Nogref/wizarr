@@ -15,6 +15,7 @@ from plexapi.server import PlexServer
 
 from app.extensions import db
 from app.models import Invitation, Library, MediaServer, User
+from app.services.media.plex_names import plex_member_name
 from app.services.media.service import get_client_for_media_server
 from app.services.notifications import notify
 from app.services.plex_restrictions import PlexRestrictions
@@ -397,7 +398,8 @@ class PlexClient(MediaClient):
         restricted users stays as it is.
         """
         # Update basic info
-        user.username = getattr(plex_user, "title", user.username)
+        # fork: the plex.tv username, not the display name (see plex_names.py)
+        user.username = plex_member_name(plex_user, user.username)
         user.photo = getattr(plex_user, "thumb", None)
 
         # Update permissions
@@ -1320,7 +1322,7 @@ class PlexClient(MediaClient):
             if email not in known_emails:
                 new_user = User(
                     email=email,
-                    username=getattr(plex_user, "title", "Unknown"),
+                    username=plex_member_name(plex_user, "Unknown"),  # fork
                     token="None",  # noqa: S106  # Placeholder string, not actual password
                     code="None",
                     server_id=self.server_id,
