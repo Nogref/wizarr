@@ -276,6 +276,23 @@ class TestAPIInvitations:
         assert invitation["expires"] is None
         assert invitation["url"] == f"/j/{invitation['code']}"
 
+    def test_create_invitation_authentik_login(self, client, api_key, sample_data):
+        for flag in (True, False):
+            response = client.post(
+                "/api/invitations",
+                headers={"X-API-Key": api_key},
+                json={
+                    "server_ids": [sample_data["server_id"]],
+                    "create_authentik_user": flag,
+                },
+            )
+            assert response.status_code == 201
+            code = response.get_json()["invitation"]["code"]
+            assert (
+                Invitation.query.filter_by(code=code).one().create_authentik_user
+                is flag
+            )
+
     def test_create_invitation_requires_server_ids(self, client, api_key, sample_data):
         response = client.post(
             "/api/invitations",

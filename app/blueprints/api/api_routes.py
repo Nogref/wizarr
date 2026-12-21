@@ -804,6 +804,7 @@ class InvitationsListResource(Resource):
                     "allow_live_tv": data.get("allow_live_tv", False),
                     "allow_mobile_uploads": data.get("allow_mobile_uploads", False),
                     "wizard_bundle_id": data.get("wizard_bundle_id"),
+                    "create_authentik_user": data.get("create_authentik_user", False),
                     **restriction_fields,
                 }
             )

@@ -215,6 +215,10 @@ invitation_create_request = api.model(
             required=False,
             description="Wizard bundle ID to use for this invitation (omit for automatic selection)",
         ),
+        "create_authentik_user": fields.Boolean(
+            description="Create an Authentik login on signup (needs the Authentik integration)",
+            default=False,
+        ),
         "plex_restrictions": fields.Nested(
             plex_restrictions_model,
             required=False,

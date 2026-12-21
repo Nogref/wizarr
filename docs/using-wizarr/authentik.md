@@ -110,6 +110,8 @@ Settings → Authentik:
 
 Then turn on **Create Authentik login** when you create an invite.
 
+Invites made through the API (`POST /api/invitations`) get a login when the request has `"create_authentik_user": true`.
+
 ## Moving existing members
 
 ### Plex members
