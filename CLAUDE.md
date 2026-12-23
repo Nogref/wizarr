@@ -18,8 +18,9 @@ User docs: `docs/using-wizarr/authentik.md`. Keep that file in step with any beh
 ### Syncing upstream
 
 1. Merge `upstream/main` into `main`, then `main` into `feat/authentik`.
-2. Check Alembic heads. Fork migrations chain from upstream's head at fork time: `20261206_authentik` → `20261214_info_only`. A newer upstream migration makes two heads. Add a merge revision (`flask db merge heads`), and never edit a shipped migration.
+2. Check Alembic heads. Fork migrations chain from upstream's head at fork time: `20261206_authentik` → `20261214_info_only`; `20261223_merge_fork_upstream` joins them to upstream's head of the last sync. A newer upstream migration makes two heads. Add a merge revision (`flask db merge heads`), and never edit a shipped migration.
 3. Keep fork edits to upstream files small. Put logic in fork-owned modules (`app/services/authentik/`, `app/services/media/aurral.py`) and call it from upstream code in one or two lines.
+4. `AurralClient` inherits from upstream's Navidrome client. When upstream changes that client, check that nothing inherited calls Navidrome's native API or changes Aurral's rows (`_prepare_user_match`).
 
 ## Commands
 
@@ -27,6 +28,7 @@ User docs: `docs/using-wizarr/authentik.md`. Keep that file in step with any beh
 uv sync --frozen --group dev
 uv run pytest tests --ignore=tests/e2e -q          # full suite, under 2 min
 uv run pytest tests/test_authentik_*.py tests/test_aurral.py tests/test_info_only_invites.py -q
+(cd app/static && npm ci && npm run build)          # tests/test_static_assets.py needs the built CSS
 uv run ruff format <files> && uv run ruff check <files>
 uv run djlint --check <templates>                  # the pre-commit formatter; --reformat to fix
 uv run ty check                                    # about 330 findings already exist: compare before/after, add none
@@ -43,9 +45,10 @@ Translatable strings go through `_()` / `_l()`. Upstream's workflow regenerates 
 | One login per person: `LoginFinder`, `SignupPlan`, `signs_in_through_authentik` | `app/services/authentik/logins.py` |
 | Member invites, bulk invites, `open_invite_clause`, `link_member_identity` | `app/services/authentik/linking.py` |
 | Turning logins off when accounts are deleted (session events) | `app/services/authentik/lifecycle.py`, registered in `app/__init__.py` |
-| Settings page and routes (`/settings/authentik`, `/test`, `/linked-invites`, `/plex-member-invites`) | `app/blueprints/settings/routes.py`, `app/forms/authentik.py`, `app/templates/settings/authentik.html` |
-| Invite dialog ("Create Authentik login", "Existing member", "Information only") | `app/blueprints/admin/routes.py`, `app/templates/modals/invite_content.html` |
+| Settings page and routes (`/settings/authentik`, `/test`, `/linked-invites`, `/plex-member-invites`) | `app/blueprints/settings/routes.py`, `app/forms/authentik.py`, `app/templates/settings/authentik.html`, `app/static/js/pages/settings-authentik.js` |
+| Invite dialog ("Create Authentik login", "Existing member", "Information only") | `app/blueprints/admin/routes.py`, `app/templates/modals/invite_content.html`, `app/templates/partials/authentik_invite_fields.html` |
 | Invite rules for existing members (`_linked_member`), `info_only` | `app/services/invites.py` |
+| Signup page (locked username, hidden password fields) | `app/templates/invite.html` |
 | Form signup flow | `app/services/invitation_flow/workflows.py` (`FormBasedWorkflow.process_submission`) |
 | Information-only redirect | `app/services/invitation_flow/manager.py` (`process_invitation_display`) |
 | Plex + other servers password step | `app/blueprints/public/routes.py` (`_create_remaining_accounts`) |
@@ -124,7 +127,7 @@ Each rule below is covered by tests. Change one only on purpose, and update the 
 - `AurralClient` subclasses `NavidromeClient`. It uses Aurral's Subsonic API (`/rest`) for ping, music folders, now playing and statistics, and Aurral's REST API (`/api/users`) for users. The Subsonic API there has no user management.
 - **Credentials.** The client uses an Aurral **admin** API key. Subsonic calls are POSTed with `apiKey` in the form body (OpenSubsonic formPost), so the key never appears in a URL that gets logged. REST calls send `X-Api-Key`.
 - **Users.**
-  - Aurral stores usernames in lower case, so sync matches users by id (`User.token`), not by name.
+  - Aurral stores usernames in lower case, so the user sync hooks (`_fetch_remote_users` and the others; `list_users` itself is upstream's) match users by id (`User.token`), not by name.
   - Aurral keeps no email addresses.
   - `status` is `active` or `disabled`; expiry disables users.
   - New users get Aurral's default permissions.

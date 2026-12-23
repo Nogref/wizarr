@@ -1076,7 +1076,7 @@ def test_plex_member_invites_use_the_chosen_bundle(
     # the choice (1 option).
     assert response.data.count(b"Plex to Jellyfin") == 3
     assert re.search(
-        rf'<option selected value="{movers.id}">|<option value="{movers.id}" selected'.encode(),
+        rf'<option value="{movers.id}"\s+selected'.encode(),
         response.data,
     )
 

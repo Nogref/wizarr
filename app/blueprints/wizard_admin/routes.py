@@ -12,6 +12,7 @@ from flask import (
     abort,
     flash,
     jsonify,
+    make_response,
     redirect,
     render_template,
     request,
@@ -19,6 +20,7 @@ from flask import (
     url_for,
 )
 from flask_babel import gettext as _
+from flask_babel import ngettext
 from flask_login import login_required
 from sqlalchemy import func
 from sqlalchemy.exc import IntegrityError
@@ -32,6 +34,7 @@ from app.forms.wizard import (
     WizardStepForm,
 )
 from app.models import MediaServer, WizardBundle, WizardBundleStep, WizardStep
+from app.services.wizard_access import wizard_acl_enabled
 from app.services.wizard_export_import import WizardExportImportService
 from app.services.wizard_presets import (
     create_step_from_preset,
@@ -90,6 +93,20 @@ def _commit_reorder():
     if not _commit_or_rollback():
         return jsonify({"status": "error"}), 409
     return jsonify({"status": "ok"})
+
+
+def _list_after_dialog(view):
+    """Return a list view after a form of the #step-modal dialog was saved.
+
+    The dialog forms post into the dialog body, so that a form with errors
+    shows again in the dialog. After a save, the list replaces the settings
+    tab body instead, and the dialog closes (js/ui/dialog.js).
+    """
+    response = make_response(view())
+    response.headers["HX-Retarget"] = "#tab-body"
+    response.headers["HX-Reswap"] = "innerHTML"
+    response.headers["HX-Trigger"] = "ui:close-dialog"
+    return response
 
 
 def _next_free_position(server_type: str, category: str) -> int:
@@ -205,6 +222,18 @@ def list_steps():
 @wizard_admin_bp.route("/bundles", methods=["GET"])
 @login_required
 def list_bundles():
+    """The bundle list of the wizard settings (it loads into #tab-body).
+
+    A direct load (no htmx) opens the full Settings page on the Wizard
+    entry, with this list in it. The list then shows the flashed notices.
+    """
+    if not request.headers.get("HX-Request"):
+        return render_template(
+            "settings/index.html",
+            first_tab="wizard",
+            first_tab_url=url_for("wizard_admin.list_bundles"),
+        )
+
     # Clean up orphaned bundle steps before displaying
     orphaned_steps = (
         db.session.query(WizardBundleStep)
@@ -218,21 +247,21 @@ def list_bundles():
             db.session.delete(orphaned)
         if _commit_or_rollback():
             flash(
-                _("Cleaned up {} orphaned step(s)").format(len(orphaned_steps)), "info"
+                ngettext(
+                    "Cleaned up %(num)d orphaned step",
+                    "Cleaned up %(num)d orphaned steps",
+                    len(orphaned_steps),
+                ),
+                "info",
             )
 
     bundles = WizardBundle.query.order_by(WizardBundle.id).all()
 
-    tmpl = (
-        "settings/wizard/bundles.html"
-        if request.headers.get("HX-Request")
-        else "settings/page.html"
+    return render_template(
+        "settings/wizard/bundles.html",
+        bundles=bundles,
+        wizard_protected=wizard_acl_enabled(),
     )
-
-    if tmpl == "settings/page.html":
-        return redirect(url_for("settings.page") + "#wizard")
-
-    return render_template(tmpl, bundles=bundles)
 
 
 @wizard_admin_bp.route("/create", methods=["GET", "POST"])
@@ -296,7 +325,7 @@ def create_step():
 
         # HTMX target refresh depending on origin
         if request.headers.get("HX-Request"):
-            return list_bundles() if bundle_id else list_steps()
+            return _list_after_dialog(list_bundles if bundle_id else list_steps)
 
         return redirect(
             url_for(
@@ -372,7 +401,7 @@ def create_preset():
 
             # HTMX refresh
             if request.headers.get("HX-Request"):
-                return list_steps()
+                return _list_after_dialog(list_steps)
             return redirect(url_for("wizard_admin.list_steps"))
 
         except KeyError as e:
@@ -419,7 +448,7 @@ def edit_step(step_id: int):
 
         # HTMX refresh
         if request.headers.get("HX-Request"):
-            return list_bundles() if simple else list_steps()
+            return _list_after_dialog(list_bundles if simple else list_steps)
 
         return redirect(
             url_for(
@@ -529,7 +558,9 @@ def create_bundle():
 
     if form.validate_on_submit():
         bundle = WizardBundle(
-            name=form.name.data, description=form.description.data or None
+            name=form.name.data,
+            description=form.description.data or None,
+            is_public=bool(form.is_public.data),
         )
         db.session.add(bundle)
         if _commit_or_rollback():
@@ -539,7 +570,7 @@ def create_bundle():
         # can refresh the table without a full page reload. Otherwise fall back
         # to a normal redirect.
         if request.headers.get("HX-Request"):
-            return list_bundles()
+            return _list_after_dialog(list_bundles)
 
         return redirect(url_for("wizard_admin.list_bundles"))
 
@@ -548,7 +579,9 @@ def create_bundle():
         if request.headers.get("HX-Request")
         else "settings/wizard/bundle_form.html"
     )
-    return render_template(tmpl, form=form, action="create")
+    return render_template(
+        tmpl, form=form, action="create", wizard_protected=wizard_acl_enabled()
+    )
 
 
 @wizard_admin_bp.route("/bundle/<int:bundle_id>/edit", methods=["GET", "POST"])
@@ -562,6 +595,7 @@ def edit_bundle(bundle_id: int):
     if form.validate_on_submit():
         bundle.name = form.name.data
         bundle.description = form.description.data or None
+        bundle.is_public = bool(form.is_public.data)
         if _commit_or_rollback():
             flash(_("Bundle updated"), "success")
 
@@ -569,7 +603,7 @@ def edit_bundle(bundle_id: int):
         # can refresh the table without a full page reload. Otherwise fall back
         # to a normal redirect.
         if request.headers.get("HX-Request"):
-            return list_bundles()
+            return _list_after_dialog(list_bundles)
 
         return redirect(url_for("wizard_admin.list_bundles"))
 
@@ -578,7 +612,13 @@ def edit_bundle(bundle_id: int):
         if request.headers.get("HX-Request")
         else "settings/wizard/bundle_form.html"
     )
-    return render_template(tmpl, form=form, action="edit", bundle=bundle)
+    return render_template(
+        tmpl,
+        form=form,
+        action="edit",
+        bundle=bundle,
+        wizard_protected=wizard_acl_enabled(),
+    )
 
 
 @wizard_admin_bp.route("/bundle/<int:bundle_id>/delete", methods=["POST"])
@@ -733,7 +773,7 @@ def add_steps(bundle_id: int):
     if _commit_or_rollback():
         flash(_("Steps added"), "success")
     if request.headers.get("HX-Request"):
-        return list_bundles()
+        return _list_after_dialog(list_bundles)
     return redirect(url_for("wizard_admin.list_bundles"))
 
 
@@ -894,7 +934,7 @@ def import_steps():
 
     # Return updated view
     if request.headers.get("HX-Request"):
-        return list_steps()
+        return _list_after_dialog(list_steps)
     return redirect(url_for("wizard_admin.list_steps"))
 
 

@@ -358,3 +358,49 @@ def test_disable_enable_and_delete(aurral, aurral_server):
     delete_user(row.id)
     assert uid not in aurral.users
     assert db.session.get(User, row.id) is None
+
+
+def _row(server, token, username):
+    row = User(
+        token=token,
+        username=username,
+        email="empty",
+        code="KEEPME",
+        server_id=server.id,
+    )
+    db.session.add(row)
+    db.session.commit()
+    return row.id
+
+
+def test_sync_keeps_a_user_named_like_their_id(aurral, aurral_server):
+    """Navidrome's step for old rows (token == username) must not run here."""
+    aurral.users[7] = {"id": 7, "username": "7", "role": "user", "status": "active"}
+    row_id = _row(aurral_server, "7", "7")
+
+    AurralClient(media_server=aurral_server).list_users()
+
+    row = db.session.get(User, row_id)
+    assert row is not None
+    assert row.code == "KEEPME"
+
+
+def test_an_invalid_user_list_deletes_nobody(aurral, aurral_server, monkeypatch):
+    row_id = _row(aurral_server, "9", "nina")
+    client = AurralClient(media_server=aurral_server)
+    monkeypatch.setattr(
+        client, "_api", lambda *_a, **_k: FakeResponse(200, {"error": "busy"})
+    )
+
+    client.list_users()
+
+    assert client.remote_errors == 1
+    assert db.session.get(User, row_id) is not None
+
+
+def test_artwork_is_signed_with_the_api_key(aurral_server):
+    from app.services.image_proxy import ImageProxyService
+
+    url = f"{aurral_server.url}/rest/getCoverArt?id=1"
+    params = ImageProxyService.get_server_params(aurral_server.id, url)
+    assert params == {"apiKey": ADMIN_KEY}

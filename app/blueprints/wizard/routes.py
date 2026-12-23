@@ -19,7 +19,7 @@ from flask_babel import _
 from flask_login import current_user
 from sqlalchemy.orm import joinedload
 
-from app.extensions import db
+from app.extensions import db, login_manager
 from app.models import (
     Invitation,
     MediaServer,
@@ -30,7 +30,15 @@ from app.models import (
 )
 from app.services.invite_code_manager import InviteCodeManager
 from app.services.ombi_client import run_all_importers
-from app.services.wizard_access import public_wizard_guides, wizard_acl_enabled
+from app.services.wizard_access import (
+    bundle_steps,
+    get_bundle,
+    public_bundle_steps,
+    public_wizard_bundles,
+    public_wizard_guides,
+    wizard_acl_enabled,
+)
+from app.utils.urls import http_url
 
 wizard_bp = Blueprint("wizard", __name__, url_prefix="/wizard")
 BASE_DIR = Path(__file__).resolve().parent.parent.parent.parent / "wizard_steps"
@@ -118,8 +126,11 @@ def _get_server_context(server_type: str) -> dict[str, str | None]:
     context = {}
     if server:
         # Server-specific variables that steps can use
+        # Both names give the address for the users: the external URL when
+        # the server has one. The internal URL is for Wizarr only. _settings
+        # gives the same value for settings.server_url.
         context["external_url"] = server.external_url or server.url or ""
-        context["server_url"] = server.url or ""
+        context["server_url"] = context["external_url"]
         context["server_name"] = getattr(server, "name", "") or ""
         context["server_type"] = server.server_type
     else:
@@ -130,6 +141,14 @@ def _get_server_context(server_type: str) -> dict[str, str | None]:
         context["server_type"] = server_type
 
     return context
+
+
+def _step_server_name(server_type: str | None) -> str:
+    """The name of the server of this type, for the line above the step."""
+    if not server_type:
+        return ""
+    context = _get_server_context(server_type)
+    return context["server_name"] if context["server_type"] == server_type else ""
 
 
 def _settings() -> dict[str, str | None]:
@@ -408,24 +427,20 @@ def _serve_wizard(
     elif phase in {"pre", "post"}:
         display_phase = phase
 
-    # Get server-specific color scheme for theming
-    colors = _get_server_colors(server)
-
     response = render_template(
         page,
         body_html=html,
         idx=idx,
         max_idx=len(steps) - 1,
         server_type=server,
+        current_server_type=server,
+        step_server_name=_step_server_name(server),
         direction=direction,
         require_interaction=require_interaction,
         phase=phase,  # NEW: Pass phase to template
         step_phase=display_phase,
         completion_url=completion_url,
         completion_label=completion_label,
-        gradient_start=colors["gradient_start"],
-        gradient_end=colors["gradient_end"],
-        shadow_color=colors["shadow_color"],
     )
 
     # Add custom headers for client-side updates (HTMX requests only)
@@ -472,51 +487,6 @@ def _get_server_type_from_invitation(invitation: Invitation) -> str | None:
 
     # No servers configured - return None to signal error condition
     return None
-
-
-def _get_server_colors(server_type: str | None) -> dict[str, str]:
-    """Get color scheme for a specific server type.
-
-    Args:
-        server_type: Server type string (e.g., 'plex', 'jellyfin', 'emby', 'audiobookshelf')
-
-    Returns:
-        Dictionary containing:
-        - gradient_start: Starting color for gradient
-        - gradient_end: Ending color for gradient
-        - shadow_color: RGBA color for box shadow (with 0.3 alpha)
-
-    Note:
-        Default colors (Plex red) are used for unknown server types and as fallback.
-    """
-    color_schemes = {
-        "plex": {
-            "gradient_start": "#fe4155",
-            "gradient_end": "#fe4155",
-            "shadow_color": "rgba(254, 65, 85, 0.3)",
-        },
-        "jellyfin": {
-            "gradient_start": "#AA5CC3",
-            "gradient_end": "#00A4DC",
-            "shadow_color": "rgba(0, 164, 220, 0.3)",
-        },
-        "audiobookshelf": {
-            "gradient_start": "#DDBC82",
-            "gradient_end": "#8D6229",
-            "shadow_color": "rgba(141, 98, 41, 0.3)",
-        },
-        "emby": {
-            "gradient_start": "#52b64b",
-            "gradient_end": "#52b64b",
-            "shadow_color": "rgba(82, 182, 75, 0.3)",
-        },
-    }
-
-    # Return server-specific colors or default to Plex colors
-    return color_schemes.get(  # type: ignore
-        server_type,
-        color_schemes["plex"],
-    )
 
 
 # ─── routes ─────────────────────────────────────────────────────
@@ -825,16 +795,48 @@ def post_wizard(idx: int = 0):
     return _serve_wizard(server_type, idx, steps, "post")
 
 
+def _done_servers(code: str | None) -> list[dict[str, str | None]]:
+    """Give the name, the type and the URL to open of each invited server.
+
+    Only an external URL is given as "url": the internal URL often does not
+    work outside the home network, and the page must not show it. Only http
+    and https URLs count. Look up the invitation without the validity check,
+    because a used invitation is no longer valid.
+    """
+    if not code:
+        return []
+    invitation = Invitation.query.filter(
+        db.func.lower(Invitation.code) == code.lower()
+    ).first()
+    if invitation is None:
+        return []
+    servers = invitation.servers or ([invitation.server] if invitation.server else [])
+    return [
+        {
+            "name": server.name,
+            "server_type": server.server_type,
+            "url": http_url(server.external_url),
+        }
+        for server in servers
+    ]
+
+
 @wizard_bp.route("/complete")
 def complete():
-    """Completion page shown after user finishes all wizard steps.
+    """Done page after the last wizard step.
 
-    This endpoint provides a dedicated completion experience with:
-    - Success message confirming setup is complete
-    - Clear call-to-action to proceed to the application
-    - Automatic cleanup of all invitation-related session data
-    - Cookie with media server URL for login page redirect
+    It shows a tile for each server of the invitation, with a link to the
+    servers that have an external URL and to their apps. It also clears the
+    invitation data from the session and sets a cookie with the media server
+    URL for the login page.
     """
+    # A wizard step can request this URL with htmx. Load the done page as a
+    # full page; that request does the clean-up.
+    if request.headers.get("HX-Request"):
+        response = make_response("", 204)
+        response.headers["HX-Redirect"] = url_for("wizard.complete")
+        return response
+
     # Grab media server URL before clearing session data
     invite_code = InviteCodeManager.get_invite_code()
     media_server_url = None
@@ -849,17 +851,15 @@ def complete():
                 srv = servers[0]  # type: ignore
                 media_server_url = srv.external_url or srv.url
 
+    servers = _done_servers(invite_code or session.get("wizard_access"))
+
     # Clear all invitation-related session data
     InviteCodeManager.clear_invite_data()
     session.pop("wizard_access", None)
     session.pop("wizard_server_order", None)
     session.pop("wizard_bundle_id", None)
 
-    # Show success message
-    flash(_("Setup complete! Welcome to your media server."), "success")
-
-    # Redirect to home page (which will redirect to admin dashboard)
-    resp = redirect(url_for("public.root"))
+    resp = make_response(render_template("wizard/done.html", servers=servers))
 
     # Set a long-lived cookie so the login page can offer a media server link
     if media_server_url:
@@ -917,13 +917,31 @@ def no_access():
 
     It tells invited users to open the link from their invitation. If the
     wizard is public ("Protect Wizard Access" is off), it links to the wizard
-    steps of each server type. This page never redirects.
+    steps of each server type and to each bundle that is a public guide.
+    This page never redirects.
     """
-    return render_template("wizard/no_access.html", guides=public_wizard_guides())
+    return render_template(
+        "wizard/no_access.html",
+        guides=public_wizard_guides(),
+        bundles=public_wizard_bundles(),
+    )
 
 
 @wizard_bp.route("/<server>/<int:idx>")
 def step(server, idx):
+    """Preview of all steps of a server type.
+
+    With "Protect Wizard Access" on, only admins can open it: an invitee uses
+    the wizard of the invitation (pre_wizard, post_wizard, combo,
+    bundle_view). With it off, other visitors can open only the setup guides
+    of the help page (public_wizard_guides): not the "custom" steps of the
+    bundles, and not a server type without a server.
+    """
+    if not current_user.is_authenticated:
+        if wizard_acl_enabled():
+            return login_manager.unauthorized()
+        if server not in {guide.server_type for guide in public_wizard_guides()}:
+            abort(404)
     cfg = _settings()
     steps, phases = _gather_steps_with_phases(
         server,
@@ -1070,9 +1088,6 @@ def combo(category: str, idx: int = 0):
         # HTMX request - content-only partial
         page = "wizard/_content.html"
 
-    # Get server-specific color scheme for theming (use current_server_type for combo flows)
-    colors = _get_server_colors(current_server_type)
-
     response = render_template(
         page,
         body_html=html,
@@ -1085,11 +1100,9 @@ def combo(category: str, idx: int = 0):
         step_phase=phase,  # Pass step_phase to enable phase badge display
         # Pass current server type for display
         current_server_type=current_server_type,
+        step_server_name=_step_server_name(current_server_type),
         completion_url=completion_url,
         completion_label=completion_label,
-        gradient_start=colors["gradient_start"],
-        gradient_end=colors["gradient_end"],
-        shadow_color=colors["shadow_color"],
     )
 
     # Add custom headers for client-side updates (HTMX requests only)
@@ -1289,24 +1302,20 @@ def bundle_view(idx: int):
         # HTMX request - content-only partial
         page = "wizard/_content.html"
 
-    # Get server-specific color scheme for theming (use current_server_type for bundle flows)
-    colors = _get_server_colors(current_server_type)
-
     response = render_template(
         page,
         body_html=html,
         idx=idx,
         max_idx=len(steps) - 1,
         server_type="bundle",
+        current_server_type=current_server_type,
+        step_server_name=_step_server_name(current_server_type),
         direction=request.values.get("dir", ""),
         require_interaction=require_interaction,
         phase=phase,  # Phase determined by current step's category
         step_phase=phase,
         completion_url=completion_url,
         completion_label=completion_label,
-        gradient_start=colors["gradient_start"],
-        gradient_end=colors["gradient_end"],
-        shadow_color=colors["shadow_color"],
     )
 
     # Add custom headers for client-side updates (HTMX requests only)
@@ -1324,156 +1333,127 @@ def bundle_view(idx: int):
     return response
 
 
-# ─── bundle preview route (admin) ──────────────────────────────
+# ─── bundle as a public guide, bundle preview (admin) ──────────
+
+
+class _StepRow:
+    """A WizardStep with the interface of frontmatter.Post that _render uses."""
+
+    __slots__ = ("_require", "content")
+
+    def __init__(self, row: WizardStep):
+        self.content = row.markdown
+        self._require = bool(getattr(row, "require_interaction", False))
+
+    def get(self, key, default=None):
+        if key == "require":
+            return self._require
+        return default
+
+
+def _serve_bundle_step(
+    bundle_id: int,
+    idx: int,
+    steps: list[WizardStep],
+    phases: list[str],
+    *,
+    public: bool,
+):
+    """Render one step of a bundle for bundle_preview or public_bundle.
+
+    ``public`` is for the public guide: the Previous / Next links stay on
+    /wizard/guide and the step has no labels of the admin preview.
+    """
+    idx = max(0, min(idx, len(steps) - 1))
+    step = steps[idx]
+    post = _StepRow(step)
+    current_server_type = step.server_type
+
+    context = _settings() | {"_": _} | _get_server_context(current_server_type or "")
+    html = _render(post, context, server_type=current_server_type)
+
+    require_interaction = bool(post.get("require", False))
+    is_htmx = bool(request.headers.get("HX-Request"))
+    response = render_template(
+        "wizard/_content.html" if is_htmx else "wizard/frame.html",
+        body_html=html,
+        idx=idx,
+        max_idx=len(steps) - 1,
+        server_type="bundle",
+        current_server_type=current_server_type,
+        step_server_name=_step_server_name(current_server_type),
+        bundle_id=bundle_id,
+        # The endpoint of the Previous / Next links (wizard/steps.html).
+        bundle_step_endpoint=(
+            "wizard.public_bundle" if public else "wizard.bundle_preview"
+        ),
+        direction=request.values.get("dir", ""),
+        require_interaction=require_interaction,
+        phase="guide" if public else "preview",
+        step_phase=phases[idx],
+        completion_url=None,
+        completion_label=None,
+        is_bundle_preview=not public,
+    )
+    if not is_htmx:
+        return response
+
+    # The state for js/pages/wizard.js.
+    resp = make_response(response)
+    resp.headers["X-Wizard-Idx"] = str(idx)
+    resp.headers["X-Require-Interaction"] = "true" if require_interaction else "false"
+    resp.headers["X-Wizard-Step-Phase"] = phases[idx]
+    return resp
+
+
+@wizard_bp.route("/guide/<int:bundle_id>/<int:idx>")
+def public_bundle(bundle_id: int, idx: int):
+    """A bundle as a setup guide for everyone (#1579).
+
+    It opens only for a bundle with "Public guide" on, and for a visitor
+    only when "Protect Wizard Access" is off: the rule of the guides of the
+    server types in step(). A private bundle, a bundle without steps and an
+    ID that does not exist give the same answer, also to an admin: 404, or
+    the sign-in when the wizard is protected.
+    """
+    is_admin = current_user.is_authenticated
+    if not is_admin and wizard_acl_enabled():
+        return login_manager.unauthorized()
+    guide = public_bundle_steps(bundle_id, for_admin=is_admin)
+    if guide is None:
+        abort(404)
+    steps, phases = guide
+    return _serve_bundle_step(bundle_id, idx, steps, phases, public=True)
 
 
 @wizard_bp.route("/bundle-preview/<int:bundle_id>/<int:idx>")
 def bundle_preview(bundle_id: int, idx: int):
     """Admin preview for custom bundles.
 
+    Only admins can open it: an invitee sees the bundle of the invitation
+    through bundle_view. Until v2026.12.1 everyone could open this address,
+    and admins shared it. So a visitor goes to the public guide, but only
+    for a bundle that is a public guide now. For all other bundles and IDs
+    the visitor gets the sign-in, as before.
+
     Displays all bundle steps (both pre_invite and post_invite) in sequence,
     similar to how the regular wizard preview works for server-specific steps.
     """
-    try:
-        bundle = db.session.get(WizardBundle, bundle_id)
-    except Exception as e:
-        current_app.logger.error(
-            f"Error loading wizard bundle {bundle_id} for preview: {e}", exc_info=True
-        )
-        abort(404)
+    if not current_user.is_authenticated:
+        if public_bundle_steps(bundle_id) is not None:
+            return redirect(
+                url_for("wizard.public_bundle", bundle_id=bundle_id, idx=idx)
+            )
+        return login_manager.unauthorized()
 
-    if not bundle:
+    if get_bundle(bundle_id) is None:
         current_app.logger.warning(f"Bundle {bundle_id} not found for preview")
         abort(404)
 
-    # Load all ordered steps (both pre and post) for preview
-    try:
-        ordered = (
-            WizardBundleStep.query.filter_by(bundle_id=bundle_id)
-            .options(joinedload(WizardBundleStep.step))  # type: ignore
-            .order_by(WizardBundleStep.position)
-            .all()
-        )
-    except Exception as e:
-        current_app.logger.error(
-            f"Error loading steps for bundle {bundle_id} preview: {e}", exc_info=True
-        )
-        abort(404)
-
-    # Get all steps with valid step references, ordered by position
-    # Group by category to show pre_invite first, then post_invite
-    pre_steps = [
-        assoc.step
-        for assoc in ordered
-        if assoc.step and assoc.step.category == "pre_invite"
-    ]
-    post_steps = [
-        assoc.step
-        for assoc in ordered
-        if assoc.step and assoc.step.category == "post_invite"
-    ]
-
-    # Combine: pre_invite first, then post_invite
-    steps_raw = pre_steps + post_steps
-
-    # Track which phase each step belongs to for display
-    phases = ["pre"] * len(pre_steps) + ["post"] * len(post_steps)
-
-    if not steps_raw:
+    steps, phases = bundle_steps(bundle_id)
+    if not steps:
         flash(_("This bundle has no steps to preview."), "info")
-        return redirect(url_for("settings.settings_wizard"))
+        # The bundle list shows the notice (settings/wizard/_sub_nav.html).
+        return redirect(url_for("wizard_admin.list_bundles"))
 
-    # Adapter for frontmatter-like interface
-    class _RowAdapter:
-        __slots__ = ("_require", "content")
-
-        def __init__(self, row: WizardStep):
-            self.content = row.markdown
-            self._require = bool(getattr(row, "require_interaction", False))
-
-        def get(self, key, default=None):
-            if key == "require":
-                return self._require
-            return default
-
-    steps = [_RowAdapter(s) for s in steps_raw]
-    idx = max(0, min(idx, len(steps) - 1))
-
-    # Get the server type and category for the current step
-    current_server_type = steps_raw[idx].server_type if idx < len(steps_raw) else None
-    current_phase = phases[idx] if idx < len(phases) else "post"
-
-    post = steps[idx]
-
-    # Render with error handling
-    try:
-        settings = _settings()
-        html = _render(
-            post,
-            settings | {"_": _} | _get_server_context(current_server_type or ""),
-            server_type=current_server_type,
-        )
-    except Exception as e:
-        current_app.logger.error(
-            f"Error rendering bundle preview step {idx} for bundle {bundle_id}: {e}",
-            exc_info=True,
-        )
-        html = f"""
-        <div class="alert alert-error">
-            <h3>{_("Error Loading Step")}</h3>
-            <p>{
-            _(
-                "This step could not be loaded. Please contact the "
-                "administrator or skip to the next step."
-            )
-        }</p>
-        </div>
-        """
-
-    require_interaction = False
-    try:
-        require_interaction = bool(
-            getattr(post, "get", lambda _k, _d=None: None)("require", False)
-        )
-    except Exception:
-        require_interaction = False
-
-    # Determine which template to use based on request type
-    if not request.headers.get("HX-Request"):
-        page = "wizard/frame.html"
-    else:
-        page = "wizard/_content.html"
-
-    # Get server-specific color scheme for theming
-    colors = _get_server_colors(current_server_type)
-
-    response = render_template(
-        page,
-        body_html=html,
-        idx=idx,
-        max_idx=len(steps) - 1,
-        server_type="bundle",
-        bundle_id=bundle_id,  # Pass bundle_id for navigation URLs
-        direction=request.values.get("dir", ""),
-        require_interaction=require_interaction,
-        phase="preview",  # Preview mode for admin
-        step_phase=current_phase,
-        completion_url=None,
-        completion_label=None,
-        gradient_start=colors["gradient_start"],
-        gradient_end=colors["gradient_end"],
-        shadow_color=colors["shadow_color"],
-        is_bundle_preview=True,  # Flag to help template generate correct URLs
-    )
-
-    # Add custom headers for client-side updates (HTMX requests only)
-    if request.headers.get("HX-Request"):
-        resp = make_response(response)
-        resp.headers["X-Wizard-Idx"] = str(idx)
-        resp.headers["X-Require-Interaction"] = (
-            "true" if require_interaction else "false"
-        )
-        resp.headers["X-Wizard-Step-Phase"] = current_phase
-        return resp
-
-    return response
+    return _serve_bundle_step(bundle_id, idx, steps, phases, public=False)

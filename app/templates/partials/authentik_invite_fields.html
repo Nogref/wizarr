@@ -1,0 +1,41 @@
+{# The Authentik options of the create-invite sheet (fork,
+   modals/invite_content.html): the login, and the existing member. #}
+{% from "components/form.html" import toggle %}
+{{ toggle("create_authentik_user", _("Create Authentik login"), checked=True, value="true", id="create_authentik_user", help=_("The invitee's username and password become an Authentik login. Jellyfin accounts sign in through LDAP; Audiobookshelf accounts get the same username and email, so Audiobookshelf's Authentik (OpenID) sign-in finds them.")) }}
+{% if linkable_accounts or plex_members or login_members %}
+  <div>
+    <label for="link_user_id" class="label">{{ _("Existing member") }}</label>
+    <select id="link_user_id"
+            name="link_user_id"
+            class="field"
+            aria-describedby="link_user_id-help">
+      <option value="">{{ _("None: a new person") }}</option>
+      {% if login_members %}
+        <optgroup label="{{ _('Has an Authentik login: adds these servers to it') }}">
+          {% for person in login_members %}
+            <option value="{{ person.account.id }}">{{ person.username }} ({{ person.server_names|join(", ") }})</option>
+          {% endfor %}
+        </optgroup>
+      {% endif %}
+      {% if plex_members %}
+        <optgroup label="{{ _('Plex member: keeps their Plex username') }}">
+          {% for member in plex_members %}
+            {% set match = plex_member_logins.get(member.id) %}
+            {% set login_note = (" → " ~ _("login") ~ " " ~ match.login.username) if match and match.login else "" %}
+            <option value="{{ member.id }}">{{ member.username }} ({{ member.server.name }}){{ login_note }}</option>
+          {% endfor %}
+        </optgroup>
+      {% endif %}
+      {% if linkable_accounts %}
+        <optgroup label="{{ _('Existing Jellyfin account: renamed to their choice') }}">
+          {% for account in linkable_accounts %}
+            <option value="{{ account.id }}">{{ account.username }} ({{ account.server.name }})</option>
+          {% endfor %}
+        </optgroup>
+      {% endif %}
+    </select>
+    <p id="link_user_id-help" class="mt-1.5 text-meta text-fg-muted">
+      {{ _("For someone already on your server. Don't select Plex. Someone who already has an Authentik login keeps it: the new accounts get its username and the invite page asks for no password. The invite becomes single-use.") }}
+    </p>
+  </div>
+{% endif %}

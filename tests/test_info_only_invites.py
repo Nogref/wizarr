@@ -151,3 +151,25 @@ def test_an_info_only_invite_shows_the_servers_steps(client, jellyfin, jf_server
 
     assert shown.status_code == 200
     assert b"Sign in with your Authentik login" in shown.data
+
+
+def test_the_invitation_list_shows_information_only(admin_client, jf_server):
+    _invite(jf_server, info_only="true", unlimited="true")
+    page = admin_client.post("/invite/table").data
+    assert b'data-invite-status="info_only"' in page
+
+
+def test_an_info_only_invite_does_not_need_attention(app, jf_server):
+    """It is never used up, so "ends soon and unused" says nothing."""
+    from app.services import needs_you
+
+    invite = _invite(jf_server, info_only="true")
+    plain = _invite(jf_server)
+    now = datetime.now(UTC).replace(tzinfo=None)
+    invite.expires = plain.expires = now + timedelta(hours=1)
+    db.session.commit()
+
+    ending, _expired = needs_you._unused_invites(now)
+
+    assert plain in ending
+    assert invite not in ending

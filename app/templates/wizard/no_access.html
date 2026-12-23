@@ -1,38 +1,41 @@
-{% extends "base.html" %}
+{# /wizard/help: for a visitor who cannot open the wizard steps. With a
+   public wizard, it links to the setup guide of each server type and to
+   each bundle that the admin made a public guide (bundles). #}
+{% extends "public/layout.html" %}
+{% from "components/button.html" import link_button %}
+{% from "components/icon.html" import icon %}
+{% from "public/macros.html" import server_logo %}
 {% block title %}
   {{ _("Setup Guide") }}
 {% endblock title %}
-{% block main %}
-  <section class="bg-gray-50 dark:bg-gray-900">
-    <div class="flex flex-col items-center justify-center px-6 py-8 mx-auto h-screen lg:py-0">
-      <p class="flex items-center mb-6 text-2xl font-semibold text-gray-900 dark:text-white">
-        {{ server_name or _("Wizarr") }}
-      </p>
-      <div class="w-full bg-white rounded-lg shadow-sm dark:border md:mt-0 sm:max-w-md xl:p-0 dark:bg-gray-800 dark:border-gray-700">
-        <div class="p-6 space-y-4 md:space-y-6 sm:p-8">
-          <h1 class="text-xl font-bold leading-tight tracking-tight text-gray-900 md:text-2xl dark:text-white">
-            {{ _("Setup Guide") }}
-          </h1>
-          {% if guides %}
-            <p class="text-sm text-gray-600 dark:text-gray-400">{{ _("Select your server to open its setup guide.") }}</p>
-            <div class="space-y-3">
-              {% for guide in guides %}
-                <a href="{{ url_for('wizard.step', server=guide.server_type, idx=0) }}"
-                   class="block w-full text-white bg-primary hover:bg-primary_hover focus:ring-4 focus:outline-hidden focus:ring-amber-300 font-medium rounded-lg text-sm px-5 py-2.5 text-center dark:bg-primary dark:hover:bg-primary_hover dark:focus:ring-primary_hover">
-                  {{ _("Open the setup guide for %(name)s", name=guide.server_name) }}
-                </a>
-              {% endfor %}
-            </div>
-          {% else %}
-            <p class="text-sm text-gray-600 dark:text-gray-400">
-              {{ _("This page is for invited users. Open the link from your invitation to start.") }}
-            </p>
-            <p class="text-sm text-gray-600 dark:text-gray-400">
-              {{ _("If you already accepted your invitation, ask the server administrator for help.") }}
-            </p>
-          {% endif %}
-        </div>
-      </div>
+{% block card %}
+  <header class="text-center">
+    <h1 class="text-title font-bold text-balance text-fg">{{ _("Setup Guide") }}</h1>
+    {% if guides %}
+      <p class="mt-1.5 text-body text-fg-muted">{{ _("Select your server to open its setup guide.") }}</p>
+    {% elif bundles %}
+      <p class="mt-1.5 text-body text-fg-muted">{{ _("Select a setup guide to open it.") }}</p>
+    {% endif %}
+  </header>
+  {% if guides or bundles %}
+    <ul class="mt-6 space-y-3">
+      {% for guide in guides %}
+        <li class="flex items-center gap-3 rounded-card bg-surface-2 p-3">
+          {{ server_logo(guide.server_type) }}
+          {{ link_button(_("Open the setup guide for %(name)s", name=guide.server_name) , url_for('wizard.step', server=guide.server_type, idx=0) , "secondary", class="flex-1 justify-start text-start", icon_end="arrow-right") }}
+        </li>
+      {% endfor %}
+      {% for bundle in bundles %}
+        <li class="flex items-center gap-3 rounded-card bg-surface-2 p-3">
+          <span class="grid size-10 shrink-0 place-items-center rounded-lg bg-surface-3 text-fg-muted">{{ icon('document-text', 'size-6') }}</span>
+          {{ link_button(_("Open %(name)s", name=bundle.name) , url_for('wizard.public_bundle', bundle_id=bundle.id, idx=0) , "secondary", class="min-w-0 flex-1 justify-start text-start wrap-anywhere [&>span]:min-w-0 [&>svg]:shrink-0", icon_end="arrow-right") }}
+        </li>
+      {% endfor %}
+    </ul>
+  {% else %}
+    <div class="mt-4 space-y-3 text-center text-body text-fg-muted">
+      <p>{{ _("This page is for invited users. Open the link from your invitation to start.") }}</p>
+      <p>{{ _("If you already accepted your invitation, ask the server administrator for help.") }}</p>
     </div>
-  </section>
-{% endblock main %}
+  {% endif %}
+{% endblock card %}

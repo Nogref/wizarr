@@ -202,6 +202,7 @@ def test_plex_and_abs_password_step_creates_the_login(
     )
     invitation.create_authentik_user = True
     db.session.commit()
+    media_client.apply_invite_libraries = lambda *_args: None
     plex_step_tests._plex_step(client, "AKABS1")
 
     response = client.post("/j/AKABS1/password", data=plex_step_tests.PASSWORD)

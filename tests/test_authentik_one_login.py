@@ -8,6 +8,8 @@ the login's username.
 
 from __future__ import annotations
 
+import re
+
 import pytest
 from werkzeug.datastructures import MultiDict
 
@@ -406,7 +408,9 @@ def test_bulk_plex_member_invites_can_add_audiobookshelf(
     ]
     assert b"Audiobookshelf, Jellyfin" in response.data  # open-invites table
     # The form keeps the choice
-    assert f'<option selected value="{abs_server.id}">'.encode() in response.data
+    assert re.search(
+        rf'<option value="{abs_server.id}"\s+selected'.encode(), response.data
+    )
 
     # One signup makes both accounts with one login, under the chosen name
     assert (

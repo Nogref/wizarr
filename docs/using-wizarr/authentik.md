@@ -185,9 +185,9 @@ without it the signup stops with an error for the admin log, so nobody gets
 an account they cannot sign in to.
 
 Wizarr finds a member's login from its own records: the member's account,
-accounts linked to them as one person (Users page), the same email address,
+accounts linked to them as one person (People page), the same email address,
 or the same username, in that order. If two different logins match, Wizarr
-reuses neither: link the right accounts on the Users page first. A plain
+reuses neither: link the right accounts on the People page first. A plain
 invite (no existing member chosen) still makes a new login and refuses a
 username that Authentik already has.
 

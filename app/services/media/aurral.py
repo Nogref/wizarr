@@ -32,6 +32,8 @@ from .client_base import register_media_client
 from .navidrome import NavidromeClient
 
 if TYPE_CHECKING:
+    from collections.abc import Collection
+
     from app.services.media.user_details import MediaUserDetails
 
 logger = logging.getLogger(__name__)
@@ -146,56 +148,57 @@ class AurralClient(NavidromeClient):
             (u for u in self._remote_users() if str(u.get("id")) == wanted), None
         )
 
-    def list_users(self) -> list[User]:
-        """Read users from Aurral and reflect them locally, matched by id."""
-        server_id = getattr(self, "server_id", None)
-        if server_id is None:
-            return []
-        try:
-            remote = {str(u["id"]): u for u in self._remote_users() if "id" in u}
-        except Exception as exc:
-            logger.warning("Aurral: failed to list users – %s", exc)
-            return []
+    # User sync: MediaClient.list_users calls these hooks. The key is the
+    # Aurral user id (User.token). Each Navidrome hook is replaced here.
 
-        known = User.query.filter(User.server_id == server_id).all()
-        if self._skip_prune_on_empty_remote(not remote, known):
-            return known
+    def _fetch_remote_users(self) -> dict[str, dict]:
+        users = self._api("GET", "/users").json()
+        if not isinstance(users, list) or not all(
+            isinstance(u, dict) and u.get("id") is not None for u in users
+        ):
+            # A partial list would delete the rows of the missing users
+            raise AurralError("Aurral returned an invalid user list")
+        return {str(u["id"]): u for u in users}
 
-        try:
-            users: list[User] = []
-            seen: set[str] = set()
-            for local in known:
-                data = remote.get(str(local.token))
-                if data is None or local.token in seen:
-                    db.session.delete(local)  # gone from Aurral
-                    continue
-                seen.add(local.token)
-                local.username = data.get("username") or local.username
-                users.append(local)
-            for user_id, data in remote.items():
-                if user_id in seen:
-                    continue
-                row = User(
-                    token=user_id,
-                    username=data.get("username", user_id),
-                    email="empty",  # Aurral keeps no email addresses
-                    code="empty",
-                    server_id=server_id,
-                )
-                db.session.add(row)
-                users.append(row)
-            for row in users:
-                data = remote[str(row.token)]
-                row.is_admin = data.get("role") == "admin"
-                row.is_disabled = data.get("status", "active") != "active"
-                row.allow_downloads = False
-                row.allow_live_tv = False
-            db.session.commit()
-        except Exception as exc:
-            logger.error("Aurral: failed to sync users – %s", exc)
-            db.session.rollback()
-            return []
-        return users
+    def _prepare_user_match(
+        self,
+        known_users: list[User],
+        remote_users: dict[str, dict],  # noqa: ARG002
+    ) -> list[User]:
+        # Navidrome's version re-keys rows from before its id rule. Aurral
+        # rows always had the id as their key.
+        return known_users
+
+    def _new_user_row(self, remote_user: dict) -> User:
+        return User(
+            username=remote_user.get("username") or str(remote_user["id"]),
+            email="empty",  # Aurral keeps no email addresses
+            code="empty",
+        )
+
+    def _apply_remote_user(
+        self,
+        user: User,
+        remote_user: dict,
+        context: Any,  # noqa: ARG002
+    ) -> None:
+        user.username = remote_user.get("username") or user.username
+        user.is_admin = remote_user.get("role") == "admin"
+        user.is_disabled = remote_user.get("status", "active") != "active"
+        user.allow_downloads = False
+        user.allow_live_tv = False
+
+    def _native_users(self) -> list[dict]:
+        """The user list that the inherited statistics count."""
+        return self._remote_users()
+
+    def update_user_libraries(
+        self,
+        _user_identifier: str,
+        _library_names: list[str] | None,
+    ) -> bool:
+        """Aurral has no library access per user."""
+        return False
 
     def create_user(
         self,
@@ -205,6 +208,7 @@ class AurralClient(NavidromeClient):
         *,
         is_admin: bool = False,
         allow_downloads: bool = True,  # noqa: ARG002 - set by Aurral's defaults
+        library_ids: Collection[Any] | None = None,  # noqa: ARG002 - none in Aurral
     ) -> str:
         """Make a local Aurral user and return its id.
 
@@ -221,10 +225,7 @@ class AurralClient(NavidromeClient):
         ).json()
         return str(created["id"])
 
-    # Wizarr passes the account's token, which for Aurral is the user id. The
-    # parameter keeps the Navidrome client's name.
-    def update_user(self, username: str, payload: dict[str, Any]):
-        user_id = username
+    def update_user(self, user_id: str, payload: dict[str, Any]):
         body: dict[str, Any] = {}
         if "is_admin" in payload:
             body["role"] = "admin" if payload["is_admin"] else "user"
@@ -249,11 +250,11 @@ class AurralClient(NavidromeClient):
     def disable_user(self, user_id: str) -> bool:
         return self._set_status(user_id, "disabled")
 
-    def delete_user(self, username: str):
-        self._api("DELETE", f"/users/{username}")  # the Aurral user id
+    def delete_user(self, user_id: str):
+        self._api("DELETE", f"/users/{user_id}")
 
-    def get_user(self, username: str):
-        details = self.get_user_details(username)  # the Aurral user id
+    def get_user(self, user_id: str):
+        details = self.get_user_details(user_id)
         return {
             "username": details.username,
             "email": details.email,
@@ -286,15 +287,6 @@ class AurralClient(NavidromeClient):
             last_active=None,
             is_enabled=raw.get("status", "active") == "active",
         )
-
-    def statistics(self):
-        stats = super().statistics()
-        try:
-            users = self._remote_users()
-            stats.setdefault("user_stats", {})["total_users"] = len(users)
-        except Exception as exc:
-            logger.warning("Aurral statistics: failed to count users – %s", exc)
-        return stats
 
     def get_user_count(self) -> int:
         if getattr(self, "server_id", None):
@@ -339,15 +331,16 @@ class AurralClient(NavidromeClient):
 
             from app.services.expiry import calculate_user_expiry
 
-            local = User(
-                token=user_id,
-                username=username,
-                email=email,
-                code=code,
-                expires=calculate_user_expiry(inv, server_id) if inv else None,
-                server_id=server_id,
+            self.store_joined_user(
+                {
+                    "token": user_id,
+                    "username": username,
+                    "email": email,
+                    "code": code,
+                    "expires": calculate_user_expiry(inv, server_id) if inv else None,
+                    "server_id": server_id,
+                }
             )
-            db.session.add(local)
             db.session.commit()
             return True, ""
         except AurralError as exc:
