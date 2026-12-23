@@ -1,5 +1,5 @@
 /*
- * Settings > Authentik, the Plex Members list (fork): "Select all" and the
+ * Settings > Migration, the Plex Members list (fork): "Select all" and the
  * filter act on the shown rows, and the button counts the selected members.
  * The listeners are on the document, because htmx loads the page later.
  */

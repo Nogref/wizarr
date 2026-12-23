@@ -795,6 +795,21 @@ def post_wizard(idx: int = 0):
     return _serve_wizard(server_type, idx, steps, "post")
 
 
+def _jellyfin_app() -> dict[str, str | None]:
+    """The admin's own app page for Jellyfin users (Settings > General).
+
+    "url" is None when none is set: the done page then links to Jellyfin's
+    list of apps. The name belongs to that page, so it needs the URL.
+    """
+    rows = Settings.query.filter(
+        Settings.key.in_(("jellyfin_app_url", "jellyfin_app_name"))
+    )
+    saved = {row.key: row.value for row in rows}
+    url = http_url(saved.get("jellyfin_app_url"))
+    name = (saved.get("jellyfin_app_name") or "").strip()
+    return {"url": url, "name": name if url and name else None}
+
+
 def _done_servers(code: str | None) -> list[dict[str, str | None]]:
     """Give the name, the type and the URL to open of each invited server.
 
@@ -859,7 +874,11 @@ def complete():
     session.pop("wizard_server_order", None)
     session.pop("wizard_bundle_id", None)
 
-    resp = make_response(render_template("wizard/done.html", servers=servers))
+    resp = make_response(
+        render_template(
+            "wizard/done.html", servers=servers, jellyfin_app=_jellyfin_app()
+        )
+    )
 
     # Set a long-lived cookie so the login page can offer a media server link
     if media_server_url:

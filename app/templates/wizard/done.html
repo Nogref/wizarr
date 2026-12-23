@@ -1,6 +1,7 @@
 {# The end of the invitee journey (/wizard/complete): one tile for each
    server of the invitation. servers: name, server_type and url (the
-   external URL, or none: the page never shows an internal URL). #}
+   external URL, or none: the page never shows an internal URL).
+   jellyfin_app: url and name of the admin's own app page, or none. #}
 {% extends "public/layout.html" %}
 {% from "components/button.html" import link_button %}
 {% from "components/icon.html" import icon %}
@@ -20,7 +21,9 @@
     {% if servers %}
       <ul class="mt-6 space-y-3">
         {% for server in servers %}
-          {% set apps = app_urls.get(server.server_type) %}
+          {% set own_app = jellyfin_app if server.server_type == "jellyfin" and jellyfin_app.url else none %}
+          {% set apps = own_app.url if own_app else app_urls.get(server.server_type) %}
+          {% set app_label = _("Get %(app)s", app=own_app.name) if own_app and own_app.name else _("Get the app") %}
           <li class="rounded-card bg-surface-2"
               aria-labelledby="done-server-{{ loop.index }}">
             <div class="flex items-center gap-3 p-4">
@@ -39,7 +42,7 @@
                   {{ link_button(_("Open %(server_type)s", server_type=server_label(server.server_type)) , server.url, "primary", attrs={"aria-describedby": "done-server-" ~ loop.index}) }}
                 {% endif %}
                 {% if apps %}
-                  {{ link_button(_("Get the app") , apps, "secondary", icon="arrow-down-tray", attrs={"target": "_blank", "rel": "noopener", "aria-describedby": "done-server-" ~ loop.index}) }}
+                  {{ link_button(app_label, apps, "secondary", icon="arrow-down-tray", attrs={"target": "_blank", "rel": "noopener", "aria-describedby": "done-server-" ~ loop.index}) }}
                 {% endif %}
               </div>
             {% endif %}

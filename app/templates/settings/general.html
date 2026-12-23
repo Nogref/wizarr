@@ -16,6 +16,12 @@
       {{ select("cinema_posters_source", _("Join Page Posters"), poster_options, selected=form.cinema_posters_source.data or "", help=_("Which server's posters fill the background of the public join page. 'The server the invite is for' shows nothing without a valid invite."), error=form.cinema_posters_source.errors|first) }}
     </div>
   {% endcall %}
+  {% call card(_("Jellyfin App"), _("The app that the last page of the setup wizard offers to Jellyfin users. Leave the page empty to link to Jellyfin's own list of apps.")) %}
+    <div class="space-y-4">
+      {{ field("jellyfin_app_url", _("App Page"), type="url", value=form.jellyfin_app_url.data or "", help=_("Where the button leads: a download or setup page for your users."), error=form.jellyfin_app_url.errors|first) }}
+      {{ field("jellyfin_app_name", _("App Name"), value=form.jellyfin_app_name.data or "", help=_("Shown on the button, for example 'Get Moonfin'. Used only with an app page."), error=form.jellyfin_app_name.errors|first) }}
+    </div>
+  {% endcall %}
   {% call card(_("Access Control"), _("Manage user access and permissions")) %}
     {{ toggle("wizard_acl_enabled", _("Protect Wizard Access"), checked=form.wizard_acl_enabled.data, help=_("Control access to the wizard setup process")) }}
   {% endcall %}

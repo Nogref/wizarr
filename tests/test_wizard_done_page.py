@@ -7,7 +7,7 @@ the wizard access rules still apply.
 
 import pytest
 
-from app.models import Invitation, MediaServer
+from app.models import Invitation, MediaServer, Settings
 from app.services.invite_code_manager import InviteCodeManager
 
 COOKIE = "wizarr_media_server_url"
@@ -129,3 +129,78 @@ def test_visitor_without_an_invitation_goes_to_the_help_page(client, session):
 
     assert response.status_code == 302
     assert response.location == "/wizard/help"
+
+
+JELLYFIN_APPS = 'href="https://jellyfin.org/downloads/clients/"'
+
+
+def _done_page(client, session, code, **settings):
+    session.add_all(Settings(key=key, value=value) for key, value in settings.items())
+    _invitation(session, code, unlimited=True)
+    _finish_signup(client, code)
+    return client.get("/wizard/complete").get_data(as_text=True)
+
+
+def test_done_page_links_to_the_jellyfin_apps_by_default(client, session):
+    body = _done_page(client, session, "DONE0006", jellyfin_app_name="Moonfin")
+
+    # A name without a page is not used: the link goes to Jellyfin's own apps.
+    assert JELLYFIN_APPS in body
+    assert "Get the app" in body
+    assert "Moonfin" not in body
+
+
+def test_done_page_links_to_the_admins_own_jellyfin_app(client, session):
+    body = _done_page(
+        client,
+        session,
+        "DONE0007",
+        jellyfin_app_url="https://join.example.com/apps/",
+        jellyfin_app_name="Moonfin",
+    )
+
+    assert 'href="https://join.example.com/apps/"' in body
+    assert "Get Moonfin" in body
+    assert JELLYFIN_APPS not in body
+
+
+def test_done_page_ignores_an_unsafe_app_page(client, session):
+    body = _done_page(
+        client, session, "DONE0008", jellyfin_app_url="javascript:alert(1)"
+    )
+
+    assert "javascript:alert" not in body
+    assert JELLYFIN_APPS in body
+
+
+def _save_app_page(client, url):
+    return client.post(
+        "/settings/general",
+        data={
+            "server_name": "Wizarr",
+            "expiry_action": "delete",
+            "jellyfin_app_url": url,
+            "jellyfin_app_name": "Moonfin",
+        },
+        headers={"HX-Request": "true"},
+    ).get_data(as_text=True)
+
+
+def test_general_settings_save_the_jellyfin_app_page(client, session, monkeypatch):
+    monkeypatch.setitem(client.application.config, "LOGIN_DISABLED", True)
+
+    def saved():
+        row = Settings.query.filter_by(key="jellyfin_app_url").first()
+        return row.value if row else None
+
+    assert "starts with http://" in _save_app_page(client, "javascript:alert(1)")
+    assert saved() is None
+
+    page = _save_app_page(client, " https://join.example.com/apps/ ")
+    assert "https://join.example.com/apps/" in page
+    assert " https://join.example.com/apps/ " not in page
+    assert saved() == "https://join.example.com/apps/"
+
+    # Empty again: back to Jellyfin's own list of apps
+    _save_app_page(client, "")
+    assert saved() == ""

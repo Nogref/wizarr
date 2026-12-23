@@ -119,7 +119,7 @@ Invites made through the API (`POST /api/invitations`) get a login when the requ
 For members who use Plex and need a Jellyfin account, make invites tied to
 their Plex accounts:
 
-* **Several at once**: Settings → Authentik → Plex Members lists every Plex
+* **Several at once**: Settings → Migration → Plex Members lists every Plex
   member who has no Jellyfin account (an account with the same name) and no
   invite yet. Tick the members you want (or Select all; the filter box helps
   with long lists), choose the Jellyfin server, the expiry and the wizard
@@ -149,7 +149,7 @@ is linked as well.
 If Jellyfin already has accounts for your members (for example made by hand,
 with their watch history), hand each account over with an invite:
 
-* **All at once**: Settings → Authentik → Existing Jellyfin Accounts → Create
+* **All at once**: Settings → Migration → Existing Jellyfin Accounts → Create
   Invites.
 * **One at a time**: pick the account under **Existing member → Existing
   Jellyfin account** when creating an invite.
@@ -169,7 +169,7 @@ login**, which adds the invite's servers to the login):
 * makes no second login: the new accounts share the existing one;
 * gives the new accounts the login's username, even when it differs from the
   Plex username, because Jellyfin's LDAP sign-in needs the same name. Settings
-  → Authentik → Plex Members marks such members; add a user mapping for them
+  → Migration → Plex Members marks such members; add a user mapping for them
   in JellyPlex-Watched;
 * shows no email or password fields on the invite page when every new
   account signs in through Authentik (Jellyfin with "Switch Jellyfin accounts

@@ -1,0 +1,163 @@
+{#- Settings > Migration (fork; loads into #tab-body of settings/index.html):
+    invites that give Plex members and existing Jellyfin accounts an
+    Authentik login. JS: js/pages/settings-migration.js. -#}
+{% from "components/alert.html" import alert %}
+{% from "components/button.html" import button %}
+{% from "components/card.html" import card %}
+{% from "components/form.html" import form as html_form, select %}
+{% from "components/icon.html" import icon %}
+{% macro select_field(wtf) -%}
+  {{ select(wtf.name, wtf.label.text, wtf.choices, selected=wtf.data, error=wtf.errors|first) }}
+{%- endmacro %}
+{% set tones = {"success": "success", "error": "danger", "warning": "warning", "info": "info"} %}
+<div class="space-y-6">
+  {% if notice %}{{ alert(notice[1], tones.get(notice[0], "info")) }}{% endif %}
+  {% if not enabled %}
+    {% call card(_("Migration"), _("Invite Plex members and existing Jellyfin accounts to an Authentik login.")) %}
+      {{ alert(_("Turn on Authentik under Settings → Authentik first.")) }}
+    {% endcall %}
+  {% else %}
+    {% if bulk or pending %}
+      <div id="member-invites" class="space-y-6">
+        {% if bulk %}
+          {% call card(ngettext("%(num)d invite created", "%(num)d invites created", bulk|length)) %}
+            <div x-data="copyText">
+              <textarea readonly x-ref="source" rows="{{ [bulk|length, 10]|min }}" class="field font-mono" aria-label="{{ _('Invite links') }}">{% for item in bulk %}{{ item.username }},{{ invite_base }}/j/{{ item.code }}
+{% endfor %}</textarea>
+              <div class="mt-3 flex flex-wrap items-center gap-3">
+                {{ button(_("Copy"), "secondary", icon="copy", attrs={"@click": "copy()"}) }}
+                <p class="text-meta text-fg-muted">{{ _("Username and invite link, one per line.") }}</p>
+                <p role="status" class="text-meta font-medium text-success">
+                  <span x-show="copied" x-cloak>{{ _("Link has been copied to clipboard!") }}</span>
+                </p>
+              </div>
+            </div>
+          {% endcall %}
+        {% endif %}
+        {% if pending %}
+          {% call card(_("Unused invites for existing members")) %}
+            <ul class="divide-y divide-line">
+              {% for invite in pending %}
+                <li class="flex flex-wrap items-center justify-between gap-3 py-3">
+                  <div class="min-w-0">
+                    <p class="text-body font-medium break-words text-fg">
+                      {% if invite.link_user %}
+                        {{ invite.link_user.username }}
+                        <span class="text-meta font-normal text-fg-muted">({{ invite.link_user.server.name if invite.link_user.server else "" }})</span>
+                      {% else %}
+                        {{ _("(account removed)") }}
+                      {% endif %}
+                    </p>
+                    <p class="text-meta text-fg-muted">
+                      <span class="font-mono">{{ invite.code }}</span> · {{ invite.servers|map(attribute="name")|sort|join(", ") }}
+                    </p>
+                    <p class="text-meta text-fg-muted">
+                      {{ _("Wizard bundle") }}: {{ invite.wizard_bundle.name if invite.wizard_bundle else _("Automatic") }} · {{ _("Expires") }}: {{ invite.expires|localized_date if invite.expires else _("Never") }}
+                    </p>
+                  </div>
+                  <div x-data="copyLink" data-path="/j/{{ invite.code }}">
+                    <button type="button"
+                            class="btn btn-secondary whitespace-nowrap"
+                            @click="copy()">
+                      <span x-show="!copied">{{ icon("link") }}</span>
+                      <span x-show="copied" x-cloak class="text-success">{{ icon("check") }}</span>
+                      <span>{{ _("Copy Link") }}</span>
+                    </button>
+                    <span role="status"
+                          class="sr-only"
+                          x-text="copied ? $el.dataset.done : ''"
+                          data-done="{{ _('Link has been copied to clipboard!') }}"></span>
+                  </div>
+                </li>
+              {% endfor %}
+            </ul>
+          {% endcall %}
+        {% endif %}
+      </div>
+    {% endif %}
+    {% call card(_("Plex Members"), _("Choose Plex members who have no Jellyfin account yet, and Wizarr makes an invite for each: Jellyfin, and Audiobookshelf too if you choose a server (members already on Audiobookshelf get Jellyfin only). They choose their own username, or keep the name of the Authentik login they already have. The new accounts are linked to their Plex account as one person.")) %}
+      <p class="text-body text-fg">
+        {% if plex_members %}
+          {{ ngettext("%(num)d Plex member has no Jellyfin account or invite yet.", "%(num)d Plex members have no Jellyfin account or invite yet.", plex_members|length) }}
+        {% else %}
+          {{ _("Every Plex member has a Jellyfin account or an invite. Sync users on the People page if members are missing.") }}
+        {% endif %}
+      </p>
+      {% if plex_members and plex_form.jellyfin_server_id.choices %}
+        {% call html_form(url_for('settings.create_plex_member_invites'), class="mt-4 space-y-4", attrs={"hx-post": url_for('settings.create_plex_member_invites'), "hx-target": "#tab-body", "hx-swap": "innerHTML", "hx-confirm": _("Create an invite for each selected Plex member?"), "data-confirm-dialog": "", "data-confirm-label": _("Create Invites"), "data-member-picker": ""}) %}
+          <div class="grid items-end gap-4 sm:grid-cols-2">
+            {{ select_field(plex_form.jellyfin_server_id) }}
+            {% if audiobookshelf_servers %}{{ select_field(plex_form.audiobookshelf_server_id) }}{% endif %}
+            {{ select_field(plex_form.expires) }}
+            {% if bundles %}{{ select_field(plex_form.wizard_bundle_id) }}{% endif %}
+          </div>
+          <div class="rounded-card bg-surface-2 p-3 sm:p-4">
+            <div class="flex flex-wrap items-center justify-between gap-3 border-b border-line pb-3">
+              <label class="flex min-h-11 cursor-pointer items-center gap-3 text-body font-semibold text-fg">
+                <input type="checkbox" class="checkbox" data-select-all>
+                {{ _("Select all") }}
+              </label>
+              <input type="search"
+                     class="field w-full sm:w-64"
+                     aria-label="{{ _('Filter members') }}"
+                     placeholder="{{ _('Filter by name or email') }}"
+                     data-member-filter>
+            </div>
+            <ul class="max-h-80 overflow-y-auto">
+              {% for member in plex_members %}
+                {% set email = member.email if member.email and member.email != "empty" else "" %}
+                <li data-name="{{ (member.username ~ ' ' ~ email)|lower }}">
+                  <label class="flex min-h-11 cursor-pointer items-center gap-3 py-2 text-body text-fg">
+                    <input type="checkbox"
+                           class="checkbox"
+                           name="member_ids"
+                           value="{{ member.id }}">
+                    <span class="min-w-0 flex-1">
+                      <span class="block font-medium break-words">{{ member.username }}</span>
+                      {% if email %}<span class="block text-meta break-words text-fg-muted">{{ email }}</span>{% endif %}
+                      {% set match = logins.get(member.id) %}
+                      {% if match and match.login and match.login.username|lower == member.username|lower %}
+                        <span class="block text-meta text-fg-muted">{{ _("Keeps their Authentik login") }}</span>
+                      {% elif match and match.login %}
+                        <span class="block text-meta text-warning">
+                          {{ _("Keeps their Authentik login %(name)s, so the Jellyfin name won't match Plex: add a JellyPlex-Watched user mapping.", name=match.login.username) }}
+                        </span>
+                      {% elif match and match.ambiguous %}
+                        <span class="block text-meta text-warning">
+                          {{ _("Several Authentik logins match. Link the right accounts as one person on the People page first.") }}
+                        </span>
+                      {% endif %}
+                    </span>
+                    <span class="text-meta text-fg-muted">{{ member.server.name }}</span>
+                  </label>
+                </li>
+              {% endfor %}
+            </ul>
+          </div>
+          <div class="flex flex-wrap items-center justify-between gap-3">
+            <p class="text-meta text-fg-muted">
+              {{ _("Selected:") }} <span data-selected-count>0</span>
+            </p>
+            {{ button(_("Create Invites"), type="submit", disabled=True, attrs={"data-submit": ""}) }}
+          </div>
+        {% endcall %}
+      {% endif %}
+    {% endcall %}
+    {% call card(_("Existing Jellyfin Accounts"), _("Make one invite for each Jellyfin account that has no Authentik login yet. Each member picks a username and password; their account is renamed to that username and keeps its watch history.")) %}
+      <p class="text-body text-fg">
+        {% if linkable %}
+          {{ ngettext("%(num)d account has no login or invite yet.", "%(num)d accounts have no login or invite yet.", linkable|length) }}
+        {% else %}
+          {{ _("Every Jellyfin account has a login or an invite. Sync users on the People page if accounts are missing.") }}
+        {% endif %}
+      </p>
+      {% if linkable and bulk_form.server_id.choices %}
+        {% call html_form(url_for('settings.create_linked_invites'), class="mt-4 grid items-end gap-4 sm:grid-cols-3", attrs={"hx-post": url_for('settings.create_linked_invites'), "hx-target": "#tab-body", "hx-swap": "innerHTML", "hx-confirm": _("Create one invite for each account without a login?"), "data-confirm-dialog": "", "data-confirm-label": _("Create Invites")}) %}
+          {{ select("server_id", bulk_form.server_id.label.text, bulk_form.server_id.choices, id="linked-server-id") }}
+          {{ select("expires", bulk_form.expires.label.text, bulk_form.expires.choices, selected=bulk_form.expires.data, id="linked-expires") }}
+          {{ button(_("Create Invites"), type="submit") }}
+        {% endcall %}
+      {% endif %}
+    {% endcall %}
+  {% endif %}
+</div>

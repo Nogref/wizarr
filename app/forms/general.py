@@ -1,6 +1,9 @@
+from flask_babel import lazy_gettext as _l
 from flask_wtf import FlaskForm
 from wtforms import BooleanField, SelectField, StringField
-from wtforms.validators import DataRequired, Optional
+from wtforms.validators import DataRequired, Length, Optional, ValidationError
+
+from app.utils.urls import http_url
 
 
 class GeneralSettingsForm(FlaskForm):
@@ -23,6 +26,22 @@ class GeneralSettingsForm(FlaskForm):
         default="",
         validators=[Optional()],
     )
+
+    # The app that the done page of the wizard offers for Jellyfin (fork)
+    jellyfin_app_name = StringField(
+        "Jellyfin App Name", validators=[Optional(), Length(max=40)]
+    )
+    jellyfin_app_url = StringField(
+        "Jellyfin App Page",
+        filters=[lambda value: value.strip() if value else value],
+        validators=[Optional()],
+    )
+
+    def validate_jellyfin_app_url(self, field):
+        if not http_url(field.data):
+            raise ValidationError(
+                _l("Enter an address that starts with http:// or https://.")
+            )
 
     def __init__(self, *args, **kwargs):
         super().__init__(*args, **kwargs)

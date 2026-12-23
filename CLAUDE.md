@@ -45,7 +45,8 @@ Translatable strings go through `_()` / `_l()`. Upstream's workflow regenerates 
 | One login per person: `LoginFinder`, `SignupPlan`, `signs_in_through_authentik` | `app/services/authentik/logins.py` |
 | Member invites, bulk invites, `open_invite_clause`, `link_member_identity` | `app/services/authentik/linking.py` |
 | Turning logins off when accounts are deleted (session events) | `app/services/authentik/lifecycle.py`, registered in `app/__init__.py` |
-| Settings page and routes (`/settings/authentik`, `/test`, `/linked-invites`, `/plex-member-invites`) | `app/blueprints/settings/routes.py`, `app/forms/authentik.py`, `app/templates/settings/authentik.html`, `app/static/js/pages/settings-authentik.js` |
+| Authentik settings (`/settings/authentik`, `/test`) | `app/blueprints/settings/routes.py`, `app/forms/authentik.py`, `app/templates/settings/authentik.html` |
+| Migration tab: bulk invites for existing members (`/settings/migration`, `/linked-invites`, `/plex-member-invites`) | `app/blueprints/settings/routes.py`, `app/templates/settings/migration.html`, `app/static/js/pages/settings-migration.js` |
 | Invite dialog ("Create Authentik login", "Existing member", "Information only") | `app/blueprints/admin/routes.py`, `app/templates/modals/invite_content.html`, `app/templates/partials/authentik_invite_fields.html` |
 | Invite rules for existing members (`_linked_member`), `info_only` | `app/services/invites.py` |
 | Signup page (locked username, hidden password fields) | `app/templates/invite.html` |
@@ -55,6 +56,7 @@ Translatable strings go through `_()` / `_l()`. Upstream's workflow regenerates 
 | Jellyfin account handover (rename) | `app/services/media/jellyfin.py` (`_join_linked_account`, `rename_user`) |
 | Aurral client | `app/services/media/aurral.py`, `wizard_steps/aurral/` |
 | Plex member names (plex.tv username) | `app/services/media/plex_names.py` |
+| Own Jellyfin app on the wizard's done page (settings `jellyfin_app_url`, `jellyfin_app_name`) | `app/forms/general.py`, `app/templates/settings/general.html`, `app/blueprints/wizard/routes.py` (`_jellyfin_app`), `app/templates/wizard/done.html` |
 | Models | `AuthentikConfiguration`; `Invitation.create_authentik_user`, `link_user_id`, `info_only`; `User.authentik_user_pk` |
 | Migrations | `migrations/versions/20261206_add_authentik_integration.py`, `20261214_add_info_only_invites.py` |
 
@@ -109,7 +111,7 @@ Each rule below is covered by tests. Change one only on purpose, and update the 
   - An account that already has a login is never handed over again.
   - The invite becomes single-use.
 - **Plex members.** "Existing member → Plex member" works for any non-Plex servers, Audiobookshelf-only included. The invitee **chooses their username** (unless a login already exists: then the login's name is locked); the new accounts are linked to the Plex member as one person. The stored Plex name is the plex.tv **username**, falling back to the title only for managed users without one (`plex_member_name` in `app/services/media/plex_names.py`). The owner's server builds JellyPlex-Watched user mappings from these links.
-- **Bulk Plex Members invites** (settings page):
+- **Bulk Plex Members invites** (Settings → Migration):
   - The invites are for Jellyfin, plus Audiobookshelf if you choose a server for it.
   - A member already on Audiobookshelf gets a Jellyfin-only invite, with a note in the result.
   - A wizard bundle is optional.

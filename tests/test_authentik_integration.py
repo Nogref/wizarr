@@ -741,7 +741,7 @@ def test_bulk_invites_from_the_settings_page(
     _existing_member(jellyfin, jf_server, "bob")
 
     response = admin_client.post(
-        "/settings/authentik/linked-invites",
+        "/settings/migration/linked-invites",
         data={"server_id": str(jf_server.id), "expires": "week"},
     )
 
@@ -963,13 +963,13 @@ def test_bulk_plex_member_invites_for_the_selected_members(
     _plex_member(plex_server, "bob")
     carol = _plex_member(plex_server, "carol")
 
-    page = admin_client.get("/settings/authentik").data
+    page = admin_client.get("/settings/migration").data
     for name in (b"alice", b"bob", b"carol"):
         assert name in page
     assert page.count(b'name="member_ids"') == 3
 
     response = admin_client.post(
-        "/settings/authentik/plex-member-invites",
+        "/settings/migration/plex-member-invites",
         data={
             "jellyfin_server_id": str(jf_server.id),
             "expires": "month",
@@ -986,7 +986,7 @@ def test_bulk_plex_member_invites_for_the_selected_members(
     assert all(i.create_authentik_user and not i.unlimited for i in invites)
     assert all([s.id for s in i.servers] == [jf_server.id] for i in invites)
     # Bob is still offered; the others have invites now.
-    page = admin_client.get("/settings/authentik").data
+    page = admin_client.get("/settings/migration").data
     assert page.count(b'name="member_ids"') == 1
 
 
@@ -995,7 +995,7 @@ def test_bulk_plex_member_invites_need_a_selection(
 ):
     _plex_member(plex_server, "alice")
     response = admin_client.post(
-        "/settings/authentik/plex-member-invites",
+        "/settings/migration/plex-member-invites",
         data={"jellyfin_server_id": str(jf_server.id), "expires": "month"},
     )
     assert b"Select at least one Plex member." in response.data
@@ -1011,7 +1011,7 @@ def test_bulk_plex_member_invites_skip_members_who_got_an_account(
     _existing_member(jellyfin, jf_server, "Bob")
 
     response = admin_client.post(
-        "/settings/authentik/plex-member-invites",
+        "/settings/migration/plex-member-invites",
         data={
             "jellyfin_server_id": str(jf_server.id),
             "member_ids": [str(alice.id), str(bob.id)],
@@ -1055,12 +1055,12 @@ def test_plex_member_invites_use_the_chosen_bundle(
     bob = _plex_member(plex_server, "bob")
     _plex_member(plex_server, "carol")  # not chosen, so the form stays
 
-    page = admin_client.get("/settings/authentik").data
+    page = admin_client.get("/settings/migration").data
     assert b'name="wizard_bundle_id"' in page
     assert b"Plex to Jellyfin" in page
 
     response = admin_client.post(
-        "/settings/authentik/plex-member-invites",
+        "/settings/migration/plex-member-invites",
         data={
             "jellyfin_server_id": str(jf_server.id),
             "expires": "week",
@@ -1088,7 +1088,7 @@ def test_plex_member_invites_default_to_the_automatic_wizard(
     alice = _plex_member(plex_server, "alice")
 
     admin_client.post(
-        "/settings/authentik/plex-member-invites",
+        "/settings/migration/plex-member-invites",
         data={
             "jellyfin_server_id": str(jf_server.id),
             "wizard_bundle_id": "",
@@ -1105,7 +1105,7 @@ def test_plex_member_invites_refuse_a_missing_bundle(
     alice = _plex_member(plex_server, "alice")
 
     response = admin_client.post(
-        "/settings/authentik/plex-member-invites",
+        "/settings/migration/plex-member-invites",
         data={
             "jellyfin_server_id": str(jf_server.id),
             "wizard_bundle_id": "999",
@@ -1121,7 +1121,7 @@ def test_no_bundle_choice_without_bundles(
     admin_client, ak_config, jellyfin, jf_server, plex_server
 ):
     _plex_member(plex_server, "alice")
-    page = admin_client.get("/settings/authentik").data
+    page = admin_client.get("/settings/migration").data
     assert b'name="member_ids"' in page
     assert b'name="wizard_bundle_id"' not in page
 
@@ -1286,3 +1286,25 @@ def test_connection_test_warns_when_jellyfin_lacks_the_provider(
     data.pop("jellyfin_ldap_login")
     quiet = admin_client.post("/settings/authentik/test", data=data)
     assert b"has no sign-in provider" not in quiet.data
+
+
+def test_the_migration_tools_have_their_own_page(
+    admin_client, ak_config, authentik, jellyfin, jf_server, plex_server
+):
+    _plex_member(plex_server, "alice")
+    assert b"/settings/migration" in admin_client.get("/settings/").data
+
+    settings = admin_client.get("/settings/authentik").data
+    assert b'name="api_token"' in settings
+    assert b"Plex Members" not in settings
+
+    migration = admin_client.get("/settings/migration").data
+    assert b"Plex Members" in migration
+    assert b"Existing Jellyfin Accounts" in migration
+    assert b'name="api_token"' not in migration
+
+
+def test_the_migration_page_says_that_authentik_is_off(admin_client, session):
+    page = admin_client.get("/settings/migration").data
+    assert b"Turn on Authentik under Settings" in page
+    assert b'name="member_ids"' not in page

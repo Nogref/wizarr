@@ -113,7 +113,7 @@ def test_an_abs_login_with_another_name_keeps_its_name(
         client, abs_server, plex_server, plex_name="zoe_plex", abs_name="zoe"
     )
 
-    page = admin_client.get("/settings/authentik").data
+    page = admin_client.get("/settings/migration").data
     assert b"Keeps their Authentik login zoe" in page
     assert b"JellyPlex-Watched user mapping" in page
 
@@ -144,7 +144,7 @@ def test_bulk_plex_member_invites_reuse_logins(
     member = _abs_first(client, abs_server, plex_server)
 
     response = admin_client.post(
-        "/settings/authentik/plex-member-invites",
+        "/settings/migration/plex-member-invites",
         data={"jellyfin_server_id": str(jf_server.id), "member_ids": [str(member.id)]},
     )
     assert b"1 invite created" in response.data
@@ -372,7 +372,7 @@ def test_two_matching_logins_are_not_guessed(ak_config, abs_server, plex_server)
 
 def _bulk(admin_client, jf_server, members, abs_value=""):
     return admin_client.post(
-        "/settings/authentik/plex-member-invites",
+        "/settings/migration/plex-member-invites",
         data={
             "jellyfin_server_id": str(jf_server.id),
             "audiobookshelf_server_id": abs_value,
@@ -394,7 +394,7 @@ def test_bulk_plex_member_invites_can_add_audiobookshelf(
     pat = _plex_member(plex_server, "pat", email="pat@example.com")
     _plex_member(plex_server, "sam", email="sam@example.com")  # left unselected
 
-    page = admin_client.get("/settings/authentik").data
+    page = admin_client.get("/settings/migration").data
     assert b'name="audiobookshelf_server_id"' in page
     assert b"No, Jellyfin only" in page
 
@@ -478,6 +478,6 @@ def test_no_audiobookshelf_choice_without_an_audiobookshelf_server(
     admin_client, ak_config, jellyfin, jf_server, plex_server
 ):
     _plex_member(plex_server, "pat")
-    page = admin_client.get("/settings/authentik").data
+    page = admin_client.get("/settings/migration").data
     assert b'name="member_ids"' in page
     assert b'name="audiobookshelf_server_id"' not in page

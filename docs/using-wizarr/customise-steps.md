@@ -439,6 +439,7 @@ If you're upgrading from an older version with file-based steps:
 | Do I need to know HTML/CSS? | No, Markdown is sufficient for most use cases |
 | Can I use custom JavaScript? | Not directly, but you can use interactive Markdown elements |
 | How do I backup my wizard steps? | Export through the admin interface or backup your database |
+| Can the last page link to another Jellyfin app? | Yes, set **App Page** and **App Name** under Settings → General → Jellyfin App. The button then says, for example, "Get Moonfin". Without a page it links to Jellyfin's own list of apps |
 | Can I preview changes before publishing? | Yes, use the preview button in the step editor |
 
 ***

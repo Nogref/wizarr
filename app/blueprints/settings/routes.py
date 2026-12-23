@@ -436,73 +436,14 @@ def sync_all_ldap_users():
 # ────────────────────────────────────────────────────────────────────────────
 
 
-def _authentik_page(
-    form,
-    config,
-    *,
-    groups_error: str | None = None,
-    bulk=None,
-    notice=None,
-    plex_choices: dict | None = None,
-):
-    """Render the Authentik page with its group choices and member lists.
-
-    ``plex_choices`` keeps the Plex Members form's servers, expiry and
-    bundle after it was sent.
-    """
-    from app.forms.authentik import LinkedInvitesForm, PlexMemberInvitesForm
-    from app.models import WizardBundle
-    from app.services.authentik.linking import (
-        linkable_jellyfin_accounts,
-        member_logins,
-        pending_linked_invites,
-        plex_members_to_invite,
-    )
-
-    jellyfin_servers = (
-        MediaServer.query.filter_by(server_type="jellyfin")
-        .order_by(MediaServer.name)
-        .all()
-    )
-    bulk_form = LinkedInvitesForm(formdata=None)
-    bulk_form.server_id.choices = [(s.id, s.name) for s in jellyfin_servers]
-    plex_form = PlexMemberInvitesForm(formdata=None)
-    plex_form.jellyfin_server_id.choices = [(s.id, s.name) for s in jellyfin_servers]
-    bundles = WizardBundle.query.order_by(WizardBundle.name).all()
-    plex_form.wizard_bundle_id.choices = [("", _("Automatic"))] + [
-        (str(b.id), b.name) for b in bundles
-    ]
-    audiobookshelf_servers = (
-        MediaServer.query.filter_by(server_type="audiobookshelf")
-        .order_by(MediaServer.name)
-        .all()
-    )
-    plex_form.audiobookshelf_server_id.choices = [("", _("No, Jellyfin only"))] + [
-        (str(s.id), s.name) for s in audiobookshelf_servers
-    ]
-    for field, value in (plex_choices or {}).items():
-        getattr(plex_form, field).data = value
-    enabled = bool(config and config.enabled)
-    linkable = linkable_jellyfin_accounts() if enabled else []
-    plex_members = plex_members_to_invite() if enabled else []
-    # Members who already have an Authentik login keep it (and its name)
-    logins = member_logins(plex_members)
+def _authentik_page(form, config, *, groups_error: str | None = None, notice=None):
+    """Render the Authentik page with its group choices."""
     return render_template(
         "settings/authentik.html",
         form=form,
         config=config,
         groups_error=groups_error,
-        bulk_form=bulk_form,
-        plex_form=plex_form,
-        bundles=bundles,
-        audiobookshelf_servers=audiobookshelf_servers,
-        plex_members=plex_members,
-        linkable=linkable,
-        logins=logins,
-        pending=pending_linked_invites(),
-        bulk=bulk,
         notice=notice,
-        invite_base=request.host_url.rstrip("/"),
     )
 
 
@@ -657,33 +598,93 @@ def _jellyfin_provider_warnings(provider: str) -> list[str]:
     return warnings
 
 
-@settings_bp.route("/authentik/linked-invites", methods=["POST"])
+# ────────────────────────────────────────────────────────────────────────────
+# Migration Routes: invites for existing members (fork)
+# ────────────────────────────────────────────────────────────────────────────
+
+
+def _migration_page(*, bulk=None, notice=None, plex_choices: dict | None = None):
+    """Render the Migration page with its member lists.
+
+    ``plex_choices`` keeps the Plex Members form's servers, expiry and
+    bundle after it was sent.
+    """
+    from app.forms.authentik import LinkedInvitesForm, PlexMemberInvitesForm
+    from app.models import AuthentikConfiguration, WizardBundle
+    from app.services.authentik.linking import (
+        linkable_jellyfin_accounts,
+        member_logins,
+        pending_linked_invites,
+        plex_members_to_invite,
+    )
+
+    jellyfin_servers = (
+        MediaServer.query.filter_by(server_type="jellyfin")
+        .order_by(MediaServer.name)
+        .all()
+    )
+    bulk_form = LinkedInvitesForm(formdata=None)
+    bulk_form.server_id.choices = [(s.id, s.name) for s in jellyfin_servers]
+    plex_form = PlexMemberInvitesForm(formdata=None)
+    plex_form.jellyfin_server_id.choices = [(s.id, s.name) for s in jellyfin_servers]
+    bundles = WizardBundle.query.order_by(WizardBundle.name).all()
+    plex_form.wizard_bundle_id.choices = [("", _("Automatic"))] + [
+        (str(b.id), b.name) for b in bundles
+    ]
+    audiobookshelf_servers = (
+        MediaServer.query.filter_by(server_type="audiobookshelf")
+        .order_by(MediaServer.name)
+        .all()
+    )
+    plex_form.audiobookshelf_server_id.choices = [("", _("No, Jellyfin only"))] + [
+        (str(s.id), s.name) for s in audiobookshelf_servers
+    ]
+    for field, value in (plex_choices or {}).items():
+        getattr(plex_form, field).data = value
+    enabled = AuthentikConfiguration.active() is not None
+    linkable = linkable_jellyfin_accounts() if enabled else []
+    plex_members = plex_members_to_invite() if enabled else []
+    # Members who already have an Authentik login keep it (and its name)
+    logins = member_logins(plex_members)
+    return render_template(
+        "settings/migration.html",
+        enabled=enabled,
+        bulk_form=bulk_form,
+        plex_form=plex_form,
+        bundles=bundles,
+        audiobookshelf_servers=audiobookshelf_servers,
+        plex_members=plex_members,
+        linkable=linkable,
+        logins=logins,
+        pending=pending_linked_invites(),
+        bulk=bulk,
+        notice=notice,
+        invite_base=request.host_url.rstrip("/"),
+    )
+
+
+@settings_bp.get("/migration")
+@login_required
+def migration_settings():
+    """Invites that move existing members to an Authentik login."""
+    return _migration_page()
+
+
+@settings_bp.route("/migration/linked-invites", methods=["POST"])
 @login_required
 def create_linked_invites():
     """Make one invite per existing Jellyfin account of a server."""
-    from app.forms.authentik import AuthentikSettingsForm
     from app.models import AuthentikConfiguration
     from app.services.authentik.linking import create_linked_invites as make_invites
 
-    config = AuthentikConfiguration.active()
-    form = AuthentikSettingsForm(formdata=None, obj=config)
-    if config:
-        form.group_pks.data = [str(pk) for pk in (config.group_pks or [])]
-    groups_error = _load_authentik_groups(form, config)
-    if not config:
-        return _authentik_page(
-            form,
-            config,
-            groups_error=groups_error,
+    if AuthentikConfiguration.active() is None:
+        return _migration_page(
             notice=("error", _("Turn on Authentik first.")),
         )
 
     server = db.session.get(MediaServer, request.form.get("server_id", type=int))
     if not server or server.server_type != "jellyfin":
-        return _authentik_page(
-            form,
-            config,
-            groups_error=groups_error,
+        return _migration_page(
             notice=("error", _("Choose a Jellyfin server.")),
         )
 
@@ -694,9 +695,7 @@ def create_linked_invites():
         made = make_invites(server, expires)
     except ValueError as exc:
         db.session.rollback()
-        return _authentik_page(
-            form, config, groups_error=groups_error, notice=("error", str(exc))
-        )
+        return _migration_page(notice=("error", str(exc)))
 
     logging.info("Created %d linked invites for server %s", len(made), server.name)
     notice = (
@@ -707,26 +706,17 @@ def create_linked_invites():
             _("Every account on this server already has a login or an invite."),
         )
     )
-    return _authentik_page(
-        form, config, groups_error=groups_error, bulk=made, notice=notice
-    )
+    return _migration_page(bulk=made, notice=notice)
 
 
-@settings_bp.route("/authentik/plex-member-invites", methods=["POST"])
+@settings_bp.route("/migration/plex-member-invites", methods=["POST"])
 @login_required
 def create_plex_member_invites():
     """Make one invite per Plex member (Jellyfin, optionally Audiobookshelf)."""
-    from app.forms.authentik import AuthentikSettingsForm
     from app.models import AuthentikConfiguration, WizardBundle
     from app.services.authentik.linking import (
         create_plex_member_invites as make_invites,
     )
-
-    config = AuthentikConfiguration.active()
-    form = AuthentikSettingsForm(formdata=None, obj=config)
-    if config:
-        form.group_pks.data = [str(pk) for pk in (config.group_pks or [])]
-    groups_error = _load_authentik_groups(form, config)
 
     expires = request.form.get("expires", "month")
     if expires not in ("week", "month", "never"):
@@ -742,16 +732,13 @@ def create_plex_member_invites():
     }
 
     def page(notice=None, bulk=None):
-        return _authentik_page(
-            form,
-            config,
-            groups_error=groups_error,
+        return _migration_page(
             notice=notice,
             bulk=bulk,
             plex_choices=choices,
         )
 
-    if not config:
+    if AuthentikConfiguration.active() is None:
         return page(notice=("error", _("Turn on Authentik first.")))
     jellyfin = db.session.get(
         MediaServer, request.form.get("jellyfin_server_id", type=int)
