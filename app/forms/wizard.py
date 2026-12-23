@@ -3,19 +3,13 @@ from flask_wtf.file import FileAllowed, FileField, FileRequired
 from wtforms import BooleanField, HiddenField, SelectField, StringField, TextAreaField
 from wtforms.validators import DataRequired, Optional
 
+from app.services.media.service import server_type_choices
+
 
 class WizardStepForm(FlaskForm):
     server_type = SelectField(
         "Server Type",
-        choices=[
-            ("plex", "Plex"),
-            ("jellyfin", "Jellyfin"),
-            ("emby", "Emby"),
-            ("audiobookshelf", "Audiobookshelf"),
-            ("romm", "Romm"),
-            ("komga", "Komga"),
-            ("kavita", "Kavita"),
-        ],
+        choices=[],  # filled in __init__
         validators=[DataRequired()],
     )
 
@@ -42,21 +36,20 @@ class WizardStepForm(FlaskForm):
         description="Block the user continuing, until they click a button or link in this step.",
     )
 
+    def __init__(self, *args, **kwargs):
+        super().__init__(*args, **kwargs)
+        # From the client registry, so every server type gets wizard steps.
+        # When editing, keep the step's stored type even if it has no client.
+        current = getattr(kwargs.get("obj"), "server_type", None)
+        self.server_type.choices = server_type_choices(current)
+
 
 class WizardPresetForm(FlaskForm):
     """Form for creating wizard steps from presets."""
 
     server_type = SelectField(
         "Server Type",
-        choices=[
-            ("plex", "Plex"),
-            ("jellyfin", "Jellyfin"),
-            ("emby", "Emby"),
-            ("audiobookshelf", "Audiobookshelf"),
-            ("romm", "Romm"),
-            ("komga", "Komga"),
-            ("kavita", "Kavita"),
-        ],
+        choices=[],  # filled in __init__
         validators=[DataRequired()],
     )
 
@@ -80,12 +73,18 @@ class WizardPresetForm(FlaskForm):
     discord_id = StringField("Discord Server ID", validators=[Optional()])
     overseerr_url = StringField("Seerr/Ombi URL", validators=[Optional()])
 
+    def __init__(self, *args, **kwargs):
+        super().__init__(*args, **kwargs)
+        self.server_type.choices = server_type_choices()
+
 
 class WizardBundleForm(FlaskForm):
     """Simple form to create / edit a WizardBundle."""
 
     name = StringField("Name", validators=[DataRequired()])
     description = StringField("Description", validators=[Optional()])
+    # "Public guide": the switch sends "1" when it is on and nothing when off.
+    is_public = BooleanField("Public guide", default=False)
     # optional: Steps selection handled in separate UI; keep form minimal
 
 
